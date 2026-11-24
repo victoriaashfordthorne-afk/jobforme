@@ -141,6 +141,86 @@ class CreditPackageServiceTest {
     }
 
     @Test
+    void createPackage_shouldThrowExceptionWhenDescriptionIsMissing() {
+
+        CreditPackageRequestDto request = new CreditPackageRequestDto(
+                "Starter Package",
+                null,
+                20,
+                new BigDecimal("5000.00"),
+                true
+        );
+
+        IllegalArgumentException exception = assertThrows(
+                IllegalArgumentException.class,
+                () -> creditPackageService.createPackage(request)
+        );
+
+        assertEquals("Package description is required.", exception.getMessage());
+
+        verify(creditPackageRepository, never())
+                .save(any(CreditPackage.class));
+    }
+
+    @Test
+    void createPackage_shouldThrowExceptionWhenDescriptionIsBlank() {
+
+        CreditPackageRequestDto request = new CreditPackageRequestDto(
+                "Starter Package",
+                "   ",
+                20,
+                new BigDecimal("5000.00"),
+                true
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> creditPackageService.createPackage(request)
+        );
+
+        verify(creditPackageRepository, never())
+                .save(any(CreditPackage.class));
+    }
+
+    @Test
+    void createPackage_shouldStoreValidDescription() {
+
+        mockSave();
+
+        CreditPackageResponseDto response =
+                creditPackageService.createPackage(createRequest(true));
+
+        assertEquals("A package containing 20 credits.", response.description());
+    }
+
+    @Test
+    void updatePackage_shouldThrowExceptionWhenDescriptionIsBlankAndNotSave() {
+
+        CreditPackage existing = createPackage(true);
+
+        when(creditPackageRepository.findById(packageId))
+                .thenReturn(Optional.of(existing));
+
+        CreditPackageRequestDto request = new CreditPackageRequestDto(
+                "Starter Package",
+                " ",
+                20,
+                new BigDecimal("5000.00"),
+                true
+        );
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> creditPackageService.updatePackage(packageId, request)
+        );
+
+        assertEquals("A package containing 20 credits.", existing.getDescription());
+
+        verify(creditPackageRepository, never())
+                .save(any(CreditPackage.class));
+    }
+
+    @Test
     void createPackage_shouldThrowExceptionWhenCreditQuantityIsInvalid() {
 
         CreditPackageRequestDto request = new CreditPackageRequestDto(

@@ -74,6 +74,8 @@ public class CreditPackage {
             throw new IllegalArgumentException("Package name is required.");
         }
 
+        requireDescription(description);
+
         if (creditQuantity == null || creditQuantity <= 0) {
             throw new IllegalArgumentException(
                     "Credit quantity must be greater than zero."
@@ -89,7 +91,7 @@ public class CreditPackage {
         CreditPackage creditPackage = new CreditPackage();
 
         creditPackage.name = name.trim();
-        creditPackage.description = description;
+        creditPackage.description = description.trim();
         creditPackage.creditQuantity = creditQuantity;
         creditPackage.price = price;
         creditPackage.active = true;
@@ -112,6 +114,8 @@ public class CreditPackage {
             throw new IllegalArgumentException("Package name is required.");
         }
 
+        requireDescription(description);
+
         if (creditQuantity == null || creditQuantity <= 0) {
             throw new IllegalArgumentException(
                     "Credit quantity must be greater than zero."
@@ -125,10 +129,18 @@ public class CreditPackage {
         }
 
         this.name = name.trim();
-        this.description = description;
+        this.description = description.trim();
         this.creditQuantity = creditQuantity;
         this.price = price;
         this.active = active != null ? active : this.active;
+    }
+
+    // The description column is NOT NULL, so a missing or blank description is rejected here
+    // as well as in the request DTO.
+    private static void requireDescription(String description) {
+        if (description == null || description.isBlank()) {
+            throw new IllegalArgumentException("Package description is required.");
+        }
     }
 
     /**

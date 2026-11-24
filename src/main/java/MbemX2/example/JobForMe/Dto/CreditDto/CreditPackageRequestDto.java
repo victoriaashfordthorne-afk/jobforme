@@ -19,8 +19,12 @@ public record CreditPackageRequestDto(
         @Schema(description = "Name of the credit package.", example = "Starter Package")
         String name,
 
+        // Required: the credit_packages.description column is NOT NULL.
+        @NotBlank(message = "Package description is required.")
         @Size(max = 500, message = "Description cannot exceed 500 characters.")
-        @Schema(description = "Description of the credit package.")
+        @Schema(description = "Description of the credit package.",
+                example = "A package containing 10 application credits.",
+                requiredMode = Schema.RequiredMode.REQUIRED)
         String description,
 
         @NotNull(message = "Credit quantity is required.")
