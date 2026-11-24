@@ -26,6 +26,22 @@ app:
     secret: ${JWT_SECRET}
     expiration-ms: ${JWT_EXPIRATION_MS:1800000}
 
+  # Official Mobile Money payment details for manual payments. Intentionally EMPTY: the real
+  # values come from Mbemnova and are supplied through these environment variables. While a
+  # method's account name or number is empty, that method is unavailable (HTTP 503).
+  payments:
+    manual:
+      mtn-mobile-money:
+        account-name: ${PAYMENT_MTN_ACCOUNT_NAME:}
+        account-number: ${PAYMENT_MTN_ACCOUNT_NUMBER:}
+        instructions-fr: ${PAYMENT_MTN_INSTRUCTIONS_FR:}
+        instructions-en: ${PAYMENT_MTN_INSTRUCTIONS_EN:}
+      orange-money:
+        account-name: ${PAYMENT_ORANGE_ACCOUNT_NAME:}
+        account-number: ${PAYMENT_ORANGE_ACCOUNT_NUMBER:}
+        instructions-fr: ${PAYMENT_ORANGE_INSTRUCTIONS_FR:}
+        instructions-en: ${PAYMENT_ORANGE_INSTRUCTIONS_EN:}
+
 management:
   endpoints:
     web:

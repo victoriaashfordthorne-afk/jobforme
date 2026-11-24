@@ -24,7 +24,12 @@ public class PaymentMapper {
                 payment.getCreditsToReceive(),
                 payment.getTransactionReference(),
                 payment.getPaidAt(),
-                payment.getCreatedAt()
+                payment.getCreatedAt(),
+                payment.getPaymentPhoneNumber(),
+                payment.getOperatorTransactionId(),
+                payment.getProofSubmittedAt(),
+                payment.getReviewedAt(),
+                payment.getReviewNote()
         );
     }
 }

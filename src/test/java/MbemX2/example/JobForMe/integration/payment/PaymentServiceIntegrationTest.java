@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -34,6 +35,15 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest
 @ActiveProfiles("test")
 @Transactional
+// Step 3: creating a payment requires configured payment details (test-only values).
+@TestPropertySource(properties = {
+        TestPaymentSettings.MTN_ACCOUNT_NAME,
+        TestPaymentSettings.MTN_ACCOUNT_NUMBER,
+        TestPaymentSettings.MTN_INSTRUCTIONS_FR,
+        TestPaymentSettings.MTN_INSTRUCTIONS_EN,
+        TestPaymentSettings.ORANGE_ACCOUNT_NAME,
+        TestPaymentSettings.ORANGE_ACCOUNT_NUMBER
+})
 class PaymentServiceIntegrationTest {
 
     @Autowired

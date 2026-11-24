@@ -21,6 +21,10 @@ import java.time.LocalDateTime;
                         name = "uk_payment_reference",
                         columnNames = "transaction_reference"
                 )
+        },
+        indexes = {
+                @Index(name = "idx_payments_provider_created", columnList = "provider_profile_id, created_at DESC"),
+                @Index(name = "idx_payments_status", columnList = "payment_status")
         }
 )
 @Getter
@@ -81,6 +85,36 @@ public class Payment {
     @Schema(description = "Date and time when the payment was initiated.",
             accessMode = Schema.AccessMode.READ_ONLY)
     private LocalDateTime createdAt;
+
+    // ------------------------------------------------------------------
+    // Manual confirmation (operator receipt and administrator review)
+    // ------------------------------------------------------------------
+
+    @Column(name = "operator_transaction_id", length = 100)
+    @Schema(description = "Current operator (MTN or Orange) transaction ID for this payment, normalised. "
+            + "Every value ever used is also kept in payment_operator_transaction_ids.",
+            accessMode = Schema.AccessMode.READ_ONLY)
+    private String operatorTransactionId;
+
+    @Column(name = "proof_submitted_at")
+    @Schema(description = "When the provider last submitted the operator transaction ID.",
+            accessMode = Schema.AccessMode.READ_ONLY)
+    private LocalDateTime proofSubmittedAt;
+
+    @Column(name = "reviewed_at")
+    @Schema(description = "When an administrator confirmed or rejected the payment.",
+            accessMode = Schema.AccessMode.READ_ONLY)
+    private LocalDateTime reviewedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reviewed_by", foreignKey = @ForeignKey(name = "fk_payments_reviewed_by"))
+    @Schema(hidden = true)
+    private User reviewedBy;
+
+    @Column(name = "review_note", length = 500)
+    @Schema(description = "Rejection reason, or the administrator's note on confirmation.",
+            accessMode = Schema.AccessMode.READ_ONLY)
+    private String reviewNote;
 
     /**
      * Creates a pending payment for purchasing credits.
@@ -150,6 +184,55 @@ public class Payment {
         }
 
         this.paymentStatus = PaymentStatus.FAILED;
+    }
+
+    /**
+     * Records the operator transaction ID the provider (or an administrator) gives for this
+     * payment. Only allowed while the payment is pending. The value must already be normalised
+     * and reserved (see OperatorTransactionIdService).
+     */
+    public void recordOperatorTransactionId(String normalisedOperatorTransactionId) {
+
+        if (paymentStatus != PaymentStatus.PENDING) {
+            throw new IllegalStateException(
+                    "The transaction ID can only be changed while the payment is pending."
+            );
+        }
+
+        if (normalisedOperatorTransactionId == null || normalisedOperatorTransactionId.isBlank()) {
+            throw new IllegalArgumentException("Operator transaction ID is required.");
+        }
+
+        this.operatorTransactionId = normalisedOperatorTransactionId;
+        this.proofSubmittedAt = LocalDateTime.now();
+    }
+
+    /**
+     * Confirms a pending payment after an administrator verified it with the operator.
+     */
+    public void confirm(User administrator, String note) {
+
+        markAsSuccessful();
+
+        this.reviewedBy = administrator;
+        this.reviewedAt = this.paidAt;
+        this.reviewNote = note == null || note.isBlank() ? null : note.trim();
+    }
+
+    /**
+     * Rejects a pending payment. No credits are added.
+     */
+    public void reject(User administrator, String reason) {
+
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException("A rejection reason is required.");
+        }
+
+        markAsFailed();
+
+        this.reviewedBy = administrator;
+        this.reviewedAt = LocalDateTime.now();
+        this.reviewNote = reason.trim();
     }
 
     public void markAsRefunded() {

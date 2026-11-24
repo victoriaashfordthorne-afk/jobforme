@@ -48,6 +48,14 @@ class PaymentServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    // Step 3: availability of the payment method and transaction-ID reservations.
+    // A Mockito mock's requireAvailable(...) does nothing, i.e. the method is available.
+    @Mock
+    private PaymentInstructionsService paymentInstructionsService;
+
+    @Mock
+    private OperatorTransactionIdService operatorTransactionIdService;
+
     @InjectMocks
     private PaymentService paymentService;
 

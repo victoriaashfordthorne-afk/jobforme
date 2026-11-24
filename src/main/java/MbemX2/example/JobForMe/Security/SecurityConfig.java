@@ -1,6 +1,8 @@
 
 package MbemX2.example.JobForMe.Security;
 
+import MbemX2.example.JobForMe.Config.ManualPaymentProperties;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -18,7 +20,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties(JwtProperties.class)
+@EnableConfigurationProperties({JwtProperties.class, ManualPaymentProperties.class})
 @RequiredArgsConstructor
 public class SecurityConfig {
 

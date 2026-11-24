@@ -12,7 +12,17 @@ import lombok.NoArgsConstructor;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "credit_transactions")
+@Table(
+        name = "credit_transactions",
+        uniqueConstraints = {
+                // At most one CREDIT_PURCHASE (and later one REFUND) per payment, enforced by the
+                // database even if two confirmations ran at the same time.
+                @UniqueConstraint(
+                        name = "uk_credit_transactions_payment_type",
+                        columnNames = {"payment_id", "transaction_type"}
+                )
+        }
+)
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @Schema(description = "Stores an immutable record of every credit transaction.")
@@ -56,6 +66,39 @@ public class CreditTransaction {
     @Schema(description = "Date and time of the transaction.",
             accessMode = Schema.AccessMode.READ_ONLY)
     private LocalDateTime createdAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "payment_id", foreignKey = @ForeignKey(name = "fk_credit_transactions_payment"))
+    @Schema(hidden = true)
+    private Payment payment;
+
+    /**
+     * Records the credits added by a confirmed payment, linked to that payment.
+     */
+    public static CreditTransaction createForPayment(
+            ProviderProfile providerProfile,
+            Payment payment,
+            TransactionType transactionType,
+            Integer creditAmount,
+            Integer balanceAfter,
+            String description) {
+
+        if (payment == null) {
+            throw new IllegalArgumentException("Payment is required.");
+        }
+
+        CreditTransaction transaction = create(
+                providerProfile,
+                transactionType,
+                creditAmount,
+                balanceAfter,
+                description
+        );
+
+        transaction.payment = payment;
+
+        return transaction;
+    }
 
 
 

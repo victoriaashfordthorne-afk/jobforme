@@ -208,6 +208,12 @@ class GlobalExceptionHandlerWebTest {
     }
 
     @Test
+    void rowLockTimeoutReturns409() throws Exception {
+        expectError(mockMvc.perform(get("/test/lock-timeout")), 409, "Conflict",
+                "This record is being updated by another request. Please try again.", "/test/lock-timeout");
+    }
+
+    @Test
     void unexpectedExceptionStill500() throws Exception {
         expectError(mockMvc.perform(get("/test/unexpected")), 500, "Internal Server Error",
                 GENERIC_500, "/test/unexpected");
@@ -302,6 +308,11 @@ class GlobalExceptionHandlerWebTest {
         @GetMapping("/illegal-argument")
         String illegalArgument() {
             throw new IllegalArgumentException("Job not found.");
+        }
+
+        @GetMapping("/lock-timeout")
+        String lockTimeout() {
+            throw new org.springframework.dao.PessimisticLockingFailureException("could not obtain lock");
         }
 
         @GetMapping("/unexpected")

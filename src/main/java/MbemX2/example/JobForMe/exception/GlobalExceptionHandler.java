@@ -12,6 +12,7 @@ import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -396,6 +397,21 @@ public class GlobalExceptionHandler {
         return buildResponse(
                 HttpStatus.BAD_REQUEST,
                 "The request body is missing or contains invalid JSON.",
+                request,
+                Map.of()
+        );
+    }
+
+    // 409 - A row lock could not be obtained in time (e.g. two administrators reviewing the same
+    // payment); nothing was changed and the request can be repeated.
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ApiErrorResponse> handleLockFailure(
+            PessimisticLockingFailureException exception,
+            HttpServletRequest request
+    ) {
+        return buildResponse(
+                HttpStatus.CONFLICT,
+                "This record is being updated by another request. Please try again.",
                 request,
                 Map.of()
         );

@@ -528,7 +528,7 @@ public class AdminService {
         User admin = findUser(adminId);
         validateAdministrator(admin);
 
-        return paymentRepository.findAll()
+        return paymentRepository.findAllByOrderByCreatedAtDesc()
                 .stream()
                 .map(PaymentMapper::toResponseDto)
                 .toList();

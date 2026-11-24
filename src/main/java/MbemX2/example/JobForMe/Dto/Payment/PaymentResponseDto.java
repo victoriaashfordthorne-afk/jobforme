@@ -34,7 +34,25 @@ public record PaymentResponseDto(
         LocalDateTime paidAt,
 
         @Schema(description = "Date and time when the payment was initiated.")
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+
+        // ---- Added for manual confirmation (additive fields; existing fields unchanged) ----
+
+        @Schema(description = "Mobile Money number the provider paid from.", example = "+237690000000")
+        String paymentPhoneNumber,
+
+        @Schema(description = "Current operator transaction ID (normalised). Null until submitted.",
+                example = "OP-EXAMPLE-12345", nullable = true)
+        String operatorTransactionId,
+
+        @Schema(description = "When the provider last submitted the operator transaction ID.", nullable = true)
+        LocalDateTime proofSubmittedAt,
+
+        @Schema(description = "When an administrator confirmed or rejected the payment.", nullable = true)
+        LocalDateTime reviewedAt,
+
+        @Schema(description = "Rejection reason, or the administrator's note on confirmation.", nullable = true)
+        String reviewNote
 
 ) {
 }

@@ -25,4 +25,9 @@ public interface ProviderProfileRepository
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM ProviderProfile p WHERE p.user = :user")
     Optional<ProviderProfile> findByUserForUpdate(@Param("user") User user);
+
+    /** Reads the profile with a row lock, so balance updates cannot overwrite each other. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM ProviderProfile p WHERE p.id = :id")
+    Optional<ProviderProfile> findByIdForUpdate(@Param("id") Long id);
 }

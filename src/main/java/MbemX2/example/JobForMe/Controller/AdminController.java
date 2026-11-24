@@ -10,12 +10,15 @@ import MbemX2.example.JobForMe.Dto.Credit.CreditPackageResponseDto;
 import MbemX2.example.JobForMe.Dto.Credit.CreditTransactionResponseDto;
 import MbemX2.example.JobForMe.Dto.CreditDto.CreditPackageRequestDto;
 import MbemX2.example.JobForMe.Dto.Job.JobResponseDto;
+import MbemX2.example.JobForMe.Dto.Payment.ConfirmPaymentRequestDto;
 import MbemX2.example.JobForMe.Dto.Payment.PaymentResponseDto;
+import MbemX2.example.JobForMe.Dto.Payment.RejectPaymentRequestDto;
 import MbemX2.example.JobForMe.Dto.Provider.ProviderProfileResponseDto;
 import MbemX2.example.JobForMe.Dto.Refund.RefundResponseDto;
 import MbemX2.example.JobForMe.Dto.User.UserResponseDto;
 import MbemX2.example.JobForMe.Security.UserPrincipal;
 import MbemX2.example.JobForMe.Service.AdminService;
+import MbemX2.example.JobForMe.Service.PaymentReviewService;
 import MbemX2.example.JobForMe.enums.JobStatus;
 import MbemX2.example.JobForMe.enums.PaymentStatus;
 import MbemX2.example.JobForMe.enums.ProviderStatus;
@@ -51,6 +54,7 @@ import java.util.List;
 public class AdminController {
 
     private final AdminService adminService;
+    private final PaymentReviewService paymentReviewService;
 
     // =========================================================
     // USER MANAGEMENT
@@ -582,6 +586,81 @@ public class AdminController {
                 adminService.getPaymentsByStatus(
                         principal.getUserId(),
                         status
+                )
+        );
+    }
+
+    @PatchMapping("/payments/{paymentId}/confirm")
+    @Operation(
+            summary = "Confirm a manual Mobile Money payment",
+            description = "After checking the MTN Mobile Money or Orange Money statement, confirms a pending payment "
+                    + "and adds its credits to the provider in one atomic operation (payment status, balance, "
+                    + "CREDIT_PURCHASE ledger entry linked to the payment, audit entry and notification). "
+                    + "amountReceived must equal the payment amount. The operator transaction ID is the provider's "
+                    + "unless the administrator enters another one; a different value is recorded as a correction, "
+                    + "and both stay permanently reserved and audited. Confirming an already confirmed payment "
+                    + "returns it unchanged and never adds credits again, including for simultaneous requests."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Payment confirmed, or already confirmed (no change)."),
+            @ApiResponse(responseCode = "400", description = "Invalid request (amount, transaction ID format, note length)."),
+            @ApiResponse(responseCode = "401", description = "Authentication required."),
+            @ApiResponse(responseCode = "403", description = "Administrator access required."),
+            @ApiResponse(responseCode = "404", description = "Payment not found."),
+            @ApiResponse(responseCode = "409", description = "Payment is FAILED, CANCELLED or REFUNDED; amount does not match; "
+                    + "no operator transaction ID; or the transaction ID is already reserved by another payment.")
+    })
+    public ResponseEntity<PaymentResponseDto> confirmPayment(
+            @Parameter(description = "Unique payment identifier.", example = "1")
+            @PathVariable Long paymentId,
+
+            @Valid @RequestBody ConfirmPaymentRequestDto request,
+
+            @AuthenticationPrincipal UserPrincipal principal,
+
+            HttpServletRequest httpRequest) {
+
+        return ResponseEntity.ok(
+                paymentReviewService.confirm(
+                        principal.getUserId(),
+                        paymentId,
+                        request,
+                        httpRequest.getRemoteAddr()
+                )
+        );
+    }
+
+    @PatchMapping("/payments/{paymentId}/reject")
+    @Operation(
+            summary = "Reject a manual Mobile Money payment",
+            description = "Rejects a pending payment with a reason shown to the provider. No credits are added and the "
+                    + "payment's transaction IDs stay reserved. Rejecting an already rejected payment returns it "
+                    + "unchanged. A confirmed (SUCCESSFUL), REFUNDED or CANCELLED payment cannot be rejected."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Payment rejected, or already rejected (no change)."),
+            @ApiResponse(responseCode = "400", description = "Missing or invalid rejection reason."),
+            @ApiResponse(responseCode = "401", description = "Authentication required."),
+            @ApiResponse(responseCode = "403", description = "Administrator access required."),
+            @ApiResponse(responseCode = "404", description = "Payment not found."),
+            @ApiResponse(responseCode = "409", description = "Payment is already SUCCESSFUL, REFUNDED or CANCELLED.")
+    })
+    public ResponseEntity<PaymentResponseDto> rejectPayment(
+            @Parameter(description = "Unique payment identifier.", example = "1")
+            @PathVariable Long paymentId,
+
+            @Valid @RequestBody RejectPaymentRequestDto request,
+
+            @AuthenticationPrincipal UserPrincipal principal,
+
+            HttpServletRequest httpRequest) {
+
+        return ResponseEntity.ok(
+                paymentReviewService.reject(
+                        principal.getUserId(),
+                        paymentId,
+                        request,
+                        httpRequest.getRemoteAddr()
                 )
         );
     }
