@@ -1,0 +1,88 @@
+
+package MbemX2.example.JobForMe.Entity;
+
+import MbemX2.example.JobForMe.enums.TransactionType;
+
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.persistence.*;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.LocalDateTime;
+
+@Entity
+@Table(name = "credit_transactions")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@Schema(description = "Stores an immutable record of every credit transaction.")
+public class CreditTransaction {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Schema(description = "Unique transaction identifier.",
+            example = "1",
+            accessMode = Schema.AccessMode.READ_ONLY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "provider_profile_id", nullable = false)
+    @Schema(description = "Provider whose credit balance was affected.")
+    private ProviderProfile providerProfile;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "transaction_type", nullable = false, length = 30)
+    @Schema(description = "Reason for the credit transaction.",
+            example = "CREDIT_PURCHASE")
+    private TransactionType transactionType;
+
+    @Column(name = "credit_amount", nullable = false)
+    @Schema(description = "Number of credits added or deducted.",
+            example = "5")
+    private Integer creditAmount;
+
+    @Column(name = "balance_after", nullable = false)
+    @Schema(description = "Provider's credit balance after this transaction.",
+            example = "10",
+            accessMode = Schema.AccessMode.READ_ONLY)
+    private Integer balanceAfter;
+
+    @Column(length = 500)
+    @Schema(description = "Additional explanation of the transaction.",
+            example = "Five free credits awarded after profile completion.")
+    private String description;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    @Schema(description = "Date and time of the transaction.",
+            accessMode = Schema.AccessMode.READ_ONLY)
+    private LocalDateTime createdAt;
+
+
+
+    /**
+     * Creates a credit transaction when a provider applies for a job.
+     */
+    public static CreditTransaction create(
+            ProviderProfile providerProfile,
+            TransactionType transactionType,
+            Integer creditAmount,
+            Integer balanceAfter,
+            String description) {
+
+        CreditTransaction transaction = new CreditTransaction();
+
+        transaction.providerProfile = providerProfile;
+        transaction.transactionType = transactionType;
+        transaction.creditAmount = creditAmount;
+        transaction.balanceAfter = balanceAfter;
+        transaction.description = description;
+
+        return transaction;
+    }
+
+    @PrePersist
+    protected void onCreate() {
+        createdAt = LocalDateTime.now();
+    }
+}
+
