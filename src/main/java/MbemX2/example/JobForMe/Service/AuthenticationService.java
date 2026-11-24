@@ -16,6 +16,8 @@ import MbemX2.example.JobForMe.enums.AccountStatus;
 import MbemX2.example.JobForMe.enums.OtpPurpose;
 import MbemX2.example.JobForMe.enums.RoleName;
 
+import MbemX2.example.JobForMe.exception.OperationForbiddenException;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
@@ -111,7 +113,7 @@ public class AuthenticationService {
         ));
 
         if (user.getAccountStatus() != AccountStatus.ACTIVE) {
-            throw new IllegalStateException(
+            throw new OperationForbiddenException(
                     "Your account is suspended. Please contact support."
             );
         }

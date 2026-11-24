@@ -14,6 +14,7 @@ import MbemX2.example.JobForMe.Repository.RefundRequestRepository;
 import MbemX2.example.JobForMe.Repository.UserRepository;
 import MbemX2.example.JobForMe.enums.PaymentStatus;
 import MbemX2.example.JobForMe.enums.RefundStatus;
+import MbemX2.example.JobForMe.exception.OperationForbiddenException;
 
 import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -47,7 +48,7 @@ public class RefundService {
                 );
 
         if (!payment.getProviderProfile().getId().equals(providerProfile.getId())) {
-            throw new IllegalStateException(
+            throw new OperationForbiddenException(
                     "You cannot request a refund for another provider's payment."
             );
         }

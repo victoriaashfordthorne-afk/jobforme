@@ -10,6 +10,7 @@ import MbemX2.example.JobForMe.Repository.NotificationRepository;
 import MbemX2.example.JobForMe.Repository.UserRepository;
 import MbemX2.example.JobForMe.enums.NotificationChannel;
 import MbemX2.example.JobForMe.enums.NotificationType;
+import MbemX2.example.JobForMe.exception.OperationForbiddenException;
 
 import jakarta.persistence.EntityNotFoundException;
 
@@ -100,7 +101,7 @@ public class NotificationService {
                 );
 
         if (!notification.getUser().getId().equals(user.getId())) {
-            throw new IllegalStateException(
+            throw new OperationForbiddenException(
                     "You cannot modify another user's notification."
             );
         }
@@ -138,7 +139,7 @@ public class NotificationService {
                 );
 
         if (!notification.getUser().getId().equals(user.getId())) {
-            throw new IllegalStateException(
+            throw new OperationForbiddenException(
                     "You cannot delete another user's notification."
             );
         }

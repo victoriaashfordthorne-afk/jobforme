@@ -298,8 +298,9 @@ class NotificationServiceTest {
         when(notificationRepository.findById(notificationId))
                 .thenReturn(Optional.of(anotherUsersNotification));
 
+        // Ownership: returned as HTTP 403.
         assertThrows(
-                IllegalStateException.class,
+                MbemX2.example.JobForMe.exception.OperationForbiddenException.class,
                 () -> notificationService.markAsRead(userId, notificationId)
         );
 
@@ -423,8 +424,9 @@ class NotificationServiceTest {
         when(notificationRepository.findById(notificationId))
                 .thenReturn(Optional.of(anotherUsersNotification));
 
+        // Ownership: returned as HTTP 403.
         assertThrows(
-                IllegalStateException.class,
+                MbemX2.example.JobForMe.exception.OperationForbiddenException.class,
                 () -> notificationService.deleteNotification(userId, notificationId)
         );
 

@@ -300,8 +300,9 @@ class AuthenticationServiceTest {
         when(user.getAccountStatus())
                 .thenReturn(AccountStatus.SUSPENDED);
 
+        // Suspended account: returned as HTTP 403.
         assertThrows(
-                IllegalStateException.class,
+                MbemX2.example.JobForMe.exception.OperationForbiddenException.class,
                 () -> authenticationService.login(EMAIL, PASSWORD)
         );
 

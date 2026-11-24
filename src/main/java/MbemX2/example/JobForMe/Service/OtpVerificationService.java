@@ -14,6 +14,9 @@ import MbemX2.example.JobForMe.Repository.UserRepository;
 import MbemX2.example.JobForMe.enums.OtpPurpose;
 import MbemX2.example.JobForMe.enums.OtpStatus;
 
+import MbemX2.example.JobForMe.exception.ServiceUnavailableException;
+import MbemX2.example.JobForMe.exception.TooManyRequestsException;
+
 import lombok.RequiredArgsConstructor;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -76,13 +79,13 @@ public class OtpVerificationService {
             OtpVerification latestOtp = previousOtps.get(0);
 
             if (latestOtp.isCurrentlyBlocked()) {
-                throw new IllegalStateException(
+                throw new TooManyRequestsException(
                         "OTP requests are temporarily blocked. Please try again later."
                 );
             }
 
             if (!latestOtp.canResend()) {
-                throw new IllegalStateException(
+                throw new TooManyRequestsException(
                         "Please wait 60 seconds before requesting another OTP."
                 );
             }
@@ -110,7 +113,7 @@ public class OtpVerificationService {
         SmsService smsService = smsServiceProvider.getIfAvailable();
 
         if (smsService == null) {
-            throw new IllegalStateException(
+            throw new ServiceUnavailableException(
                     "SMS provider is not configured."
             );
         }

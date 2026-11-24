@@ -3,6 +3,7 @@ package MbemX2.example.JobForMe.Entity;
 
 import MbemX2.example.JobForMe.enums.OtpPurpose;
 import MbemX2.example.JobForMe.enums.OtpStatus;
+import MbemX2.example.JobForMe.exception.TooManyRequestsException;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.persistence.*;
@@ -117,7 +118,7 @@ public class OtpVerification {
         }
 
         if (isCurrentlyBlocked()) {
-            throw new IllegalStateException(
+            throw new TooManyRequestsException(
                     "OTP verification is temporarily blocked."
             );
         }
@@ -144,7 +145,7 @@ public class OtpVerification {
         }
 
         if (isCurrentlyBlocked()) {
-            throw new IllegalStateException(
+            throw new TooManyRequestsException(
                     "OTP verification is temporarily blocked."
             );
         }
@@ -181,13 +182,13 @@ public class OtpVerification {
         }
 
         if (!canResend()) {
-            throw new IllegalStateException(
+            throw new TooManyRequestsException(
                     "Please wait before requesting another OTP."
             );
         }
 
         if (isCurrentlyBlocked()) {
-            throw new IllegalStateException(
+            throw new TooManyRequestsException(
                     "OTP verification is temporarily blocked."
             );
         }

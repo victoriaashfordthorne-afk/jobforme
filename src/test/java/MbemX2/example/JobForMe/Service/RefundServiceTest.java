@@ -234,8 +234,9 @@ class RefundServiceTest {
         RefundRequestDto request =
                 new RefundRequestDto(paymentId, "Incorrect payment.");
 
+        // Ownership: returned as HTTP 403.
         assertThrows(
-                IllegalStateException.class,
+                MbemX2.example.JobForMe.exception.OperationForbiddenException.class,
                 () -> refundService.requestRefund(userId, request)
         );
 

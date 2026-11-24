@@ -234,8 +234,9 @@ class OtpVerificationServiceTest {
                         PHONE, OtpPurpose.REGISTRATION))
                 .thenReturn(List.of(pendingOtp));
 
+        // Rate limit: returned as HTTP 429.
         assertThrows(
-                IllegalStateException.class,
+                MbemX2.example.JobForMe.exception.TooManyRequestsException.class,
                 () -> otpVerificationService.sendOtp(request)
         );
 
@@ -268,8 +269,9 @@ class OtpVerificationServiceTest {
                         PHONE, OtpPurpose.REGISTRATION))
                 .thenReturn(List.of(pendingOtp));
 
+        // Rate limit: returned as HTTP 429.
         assertThrows(
-                IllegalStateException.class,
+                MbemX2.example.JobForMe.exception.TooManyRequestsException.class,
                 () -> otpVerificationService.sendOtp(request)
         );
 
@@ -323,8 +325,9 @@ class OtpVerificationServiceTest {
         when(smsServiceProvider.getIfAvailable())
                 .thenReturn(null);
 
+        // No SMS provider: returned as HTTP 503, and no OTP is saved.
         assertThrows(
-                IllegalStateException.class,
+                MbemX2.example.JobForMe.exception.ServiceUnavailableException.class,
                 () -> otpVerificationService.sendOtp(request)
         );
 
