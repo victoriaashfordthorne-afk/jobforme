@@ -66,6 +66,8 @@ public class AdminService {
     private final CreditTransactionRepository creditTransactionRepository;
     private final AdminAuditLogRepository adminAuditLogRepository;
     private final RefundService refundService;
+    private final JobService jobService;
+    private final ApplicationRefundService applicationRefundService;
 
     /**
      * Adds or deducts credits from a provider's balance.
@@ -234,6 +236,51 @@ public class AdminService {
         );
 
         adminAuditLogRepository.save(auditLog);
+
+        return JobMapper.toResponseDto(savedJob);
+    }
+
+    /**
+     * Removes a job (soft delete) and gives back the credits of its pending applications
+     * (rule RG-C11). Refused (409) when a provider has already been accepted for the job.
+     */
+    public JobResponseDto deleteJob(
+            Long adminId,
+            Long jobId,
+            String reason,
+            String ipAddress) {
+
+        User admin = findUser(adminId);
+        validateAdministrator(admin);
+
+        if (reason == null || reason.isBlank()) {
+            throw new IllegalArgumentException(
+                    "A reason for deleting the job is required."
+            );
+        }
+
+        // Lock the job so no application or acceptance can happen during the deletion.
+        Job job = jobRepository.findByIdForUpdate(jobId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Job not found."
+                ));
+
+        jobService.ensureNoAcceptedApplication(job);
+
+        job.delete();
+
+        Job savedJob = jobRepository.save(job);
+
+        int refunded = applicationRefundService.refundPendingApplications(savedJob);
+
+        adminAuditLogRepository.save(AdminAuditLog.create(
+                admin,
+                "DELETE_JOB",
+                "JOB",
+                jobId,
+                "Job deleted. Pending applications refunded: " + refunded + ". Reason: " + reason.trim(),
+                ipAddress
+        ));
 
         return JobMapper.toResponseDto(savedJob);
     }

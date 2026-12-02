@@ -47,6 +47,9 @@ class JobApplicationServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private NotificationService notificationService;
+
     @InjectMocks
     private JobApplicationService jobApplicationService;
 

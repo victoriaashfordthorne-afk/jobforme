@@ -30,6 +30,7 @@ public class UserSuspensionService {
 
     private final UserRepository userRepository;
     private final UserSuspensionRepository userSuspensionRepository;
+    private final NotificationService notificationService;
 
     /**
      * Suspends a user's account.
@@ -71,6 +72,12 @@ public class UserSuspensionService {
         UserSuspension savedSuspension =
                 userSuspensionRepository.save(suspension);
 
+        notificationService.createNotification(
+                user.getId(),
+                NotificationMessages.accountSuspended(
+                        savedSuspension.getReason(), savedSuspension.getSuspensionEndsAt())
+        );
+
         return UserSuspensionMapper.toResponseDto(savedSuspension);
     }
 
@@ -100,6 +107,8 @@ public class UserSuspensionService {
 
         UserSuspension savedSuspension =
                 userSuspensionRepository.save(suspension);
+
+        notificationService.createNotification(user.getId(), NotificationMessages.accountReactivated());
 
         return UserSuspensionMapper.toResponseDto(savedSuspension);
     }

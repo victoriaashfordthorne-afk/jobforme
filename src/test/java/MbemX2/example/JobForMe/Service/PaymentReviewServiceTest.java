@@ -97,7 +97,7 @@ class PaymentReviewServiceTest {
         verify(profile, never()).addCredits(anyInt());
         verify(creditTransactionRepository, never()).save(any());
         verify(adminAuditLogService, never()).recordAction(any(), any(), any(), any(), any(), any());
-        verify(notificationService, never()).createNotification(any(), any(), any());
+        verify(notificationService, never()).createNotification(any(), any(NotificationText.class));
     }
 
     // ================================================================ confirm
@@ -132,7 +132,7 @@ class PaymentReviewServiceTest {
         assertTrue(description.getValue().contains("OP-123456"));
 
         verify(notificationService).createNotification(eq(PROVIDER_USER_ID),
-                eq(NotificationType.PAYMENT_SUCCESSFUL), contains("JF-ABCD2345"));
+                argThat((NotificationText text) -> text.type() == NotificationType.PAYMENT_SUCCESSFUL && text.message().contains("JF-ABCD2345")));
     }
 
     @Test
@@ -266,7 +266,7 @@ class PaymentReviewServiceTest {
         verify(adminAuditLogService).recordAction(eq(ADMIN_ID), eq("REJECT_PAYMENT"), eq("PAYMENT"),
                 eq(PAYMENT_ID), contains("No payment found on the statement."), eq(IP));
         verify(notificationService).createNotification(eq(PROVIDER_USER_ID),
-                eq(NotificationType.GENERAL), contains("No payment found on the statement."));
+                argThat((NotificationText text) -> text.type() == NotificationType.GENERAL && text.message().contains("No payment found on the statement.")));
     }
 
     @Test
@@ -279,7 +279,7 @@ class PaymentReviewServiceTest {
         assertEquals(PaymentStatus.FAILED, response.paymentStatus());
         verify(paymentRepository, never()).save(any());
         verify(adminAuditLogService, never()).recordAction(any(), any(), any(), any(), any(), any());
-        verify(notificationService, never()).createNotification(any(), any(), any());
+        verify(notificationService, never()).createNotification(any(), any(NotificationText.class));
     }
 
     @ParameterizedTest

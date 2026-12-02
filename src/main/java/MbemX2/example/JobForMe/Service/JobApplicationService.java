@@ -38,6 +38,7 @@ public class JobApplicationService {
     private final ProviderProfileRepository providerProfileRepository;
     private final CreditTransactionRepository creditTransactionRepository;
     private final UserRepository userRepository;
+    private final NotificationService notificationService;
 
 
     // Apply for a job
@@ -98,8 +99,19 @@ public class JobApplicationService {
         // Deduct one credit.
         providerProfile.deductCredits(APPLICATION_CREDIT_COST);
 
-        CreditTransaction transaction = CreditTransaction.create(
+        // Create the application first so the ledger entry can be linked to it.
+        JobApplication savedApplication = jobApplicationRepository.save(
+                JobApplication.create(
+                        job,
+                        providerProfile,
+                        request.message(),
+                        APPLICATION_CREDIT_COST
+                )
+        );
+
+        CreditTransaction transaction = CreditTransaction.createForApplication(
                 providerProfile,
+                savedApplication,
                 TransactionType.JOB_APPLICATION,
                 -APPLICATION_CREDIT_COST,
                 providerProfile.getCreditsBalance(),
@@ -108,17 +120,12 @@ public class JobApplicationService {
 
         creditTransactionRepository.save(transaction);
 
-        // Create the application.
-        JobApplication application = JobApplication.create(
-                job,
-                providerProfile,
-                request.message(),
-                APPLICATION_CREDIT_COST
+        notificationService.createNotification(
+                job.getCustomer().getId(),
+                NotificationMessages.applicationReceived(savedApplication)
         );
 
-        return JobApplicationMapper.toResponseDto(
-                jobApplicationRepository.save(application)
-        );
+        return JobApplicationMapper.toResponseDto(savedApplication);
     }
 
 
@@ -205,6 +212,11 @@ public class JobApplicationService {
 
         jobRepository.save(job);
 
+        notificationService.createNotification(
+                application.getProviderProfile().getUser().getId(),
+                NotificationMessages.applicationAccepted(application)
+        );
+
         return JobApplicationMapper.toResponseDto(
                 jobApplicationRepository.save(application)
         );
@@ -221,6 +233,11 @@ public class JobApplicationService {
         verifyJobOwnership(application.getJob(), customerId);
 
         application.reject();
+
+        notificationService.createNotification(
+                application.getProviderProfile().getUser().getId(),
+                NotificationMessages.applicationRejected(application)
+        );
 
         return JobApplicationMapper.toResponseDto(
                 jobApplicationRepository.save(application)

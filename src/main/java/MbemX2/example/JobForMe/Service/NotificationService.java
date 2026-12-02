@@ -51,6 +51,27 @@ public class NotificationService {
         return NotificationMapper.toResponseDto(savedNotification);
     }
 
+    /**
+     * Creates an in-app notification from {@link NotificationMessages}, storing its message key
+     * and parameters with the French text. Runs in the caller's transaction, so the notification
+     * exists only if the event itself is saved.
+     */
+    public NotificationResponseDto createNotification(Long userId, NotificationText text) {
+
+        User user = findUser(userId);
+
+        Notification notification = Notification.createWithKey(
+                user,
+                text.type(),
+                NotificationChannel.IN_APP,
+                text.message(),
+                text.messageKey(),
+                NotificationMapper.paramsToJson(text.messageParams())
+        );
+
+        return NotificationMapper.toResponseDto(notificationRepository.save(notification));
+    }
+
     // Get all notifications belonging to a user
     @Transactional(readOnly = true)
     public List<NotificationResponseDto> getUserNotifications(Long userId) {

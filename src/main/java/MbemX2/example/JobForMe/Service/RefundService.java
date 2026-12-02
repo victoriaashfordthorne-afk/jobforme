@@ -15,7 +15,6 @@ import MbemX2.example.JobForMe.Repository.PaymentRepository;
 import MbemX2.example.JobForMe.Repository.ProviderProfileRepository;
 import MbemX2.example.JobForMe.Repository.RefundRequestRepository;
 import MbemX2.example.JobForMe.Repository.UserRepository;
-import MbemX2.example.JobForMe.enums.NotificationType;
 import MbemX2.example.JobForMe.enums.PaymentStatus;
 import MbemX2.example.JobForMe.enums.RefundStatus;
 import MbemX2.example.JobForMe.enums.RoleName;
@@ -168,7 +167,7 @@ public class RefundService {
                         + saved.getAdminResponse(),
                 ipAddress);
 
-        notify(saved, RefundNotificationMessages.approved(saved));
+        notify(saved, NotificationMessages.refundApproved(saved));
 
         return RefundRequestMapper.toResponseDto(saved);
     }
@@ -191,7 +190,7 @@ public class RefundService {
                 "Rejected refund request for payment " + reference(saved) + ". Reason: " + saved.getAdminResponse(),
                 ipAddress);
 
-        notify(saved, RefundNotificationMessages.rejected(saved));
+        notify(saved, NotificationMessages.refundRejected(saved));
 
         return RefundRequestMapper.toResponseDto(saved);
     }
@@ -215,7 +214,7 @@ public class RefundService {
                         + ". No money was sent and no credits changed. Reason: " + saved.getCancellationReason(),
                 ipAddress);
 
-        notify(saved, RefundNotificationMessages.cancelled(saved));
+        notify(saved, NotificationMessages.refundCancelled(saved));
 
         return RefundRequestMapper.toResponseDto(saved);
     }
@@ -323,7 +322,7 @@ public class RefundService {
                         + (saved.getCompletionNote() != null ? " Note: " + saved.getCompletionNote() : ""),
                 ipAddress);
 
-        notify(saved, RefundNotificationMessages.completed(saved, creditsToReverse, balanceAfter));
+        notify(saved, NotificationMessages.refundCompleted(saved, creditsToReverse, balanceAfter));
 
         return RefundRequestMapper.toResponseDto(saved);
     }
@@ -375,12 +374,11 @@ public class RefundService {
         );
     }
 
-    private void notify(RefundRequest refundRequest, String message) {
+    private void notify(RefundRequest refundRequest, NotificationText text) {
 
         notificationService.createNotification(
                 refundRequest.getProviderProfile().getUser().getId(),
-                NotificationType.GENERAL,
-                message
+                text
         );
     }
 

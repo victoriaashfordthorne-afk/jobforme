@@ -45,6 +45,9 @@ class MissionServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private NotificationService notificationService;
+
     @InjectMocks
     private MissionService missionService;
 

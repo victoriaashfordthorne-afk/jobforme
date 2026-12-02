@@ -48,6 +48,39 @@ public class Notification {
     @Column(name = "read_at")
     private LocalDateTime readAt;
 
+    /** Stable key of the text, e.g. "payment.confirmed" (null for notifications created before step 6). */
+    @Column(name = "message_key", length = 100)
+    private String messageKey;
+
+    /** Parameters of the text as a JSON object of strings (null when there is no key). */
+    @Column(name = "message_params", length = 2000)
+    private String messageParams;
+
+    /** A notification whose text can be translated later from its key and parameters. */
+    public static Notification createWithKey(
+            User user,
+            NotificationType notificationType,
+            NotificationChannel notificationChannel,
+            String message,
+            String messageKey,
+            String messageParamsJson
+    ) {
+        Notification notification = create(user, notificationType, notificationChannel, message);
+
+        if (messageKey == null || messageKey.isBlank() || messageKey.length() > 100) {
+            throw new IllegalArgumentException("A message key of at most 100 characters is required.");
+        }
+
+        if (messageParamsJson != null && messageParamsJson.length() > 2000) {
+            throw new IllegalArgumentException("Message parameters cannot exceed 2000 characters.");
+        }
+
+        notification.messageKey = messageKey;
+        notification.messageParams = messageParamsJson;
+
+        return notification;
+    }
+
     // Factory method
     public static Notification create(
             User user,

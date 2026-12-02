@@ -10,6 +10,7 @@ import MbemX2.example.JobForMe.Repository.JobApplicationRepository;
 import MbemX2.example.JobForMe.Repository.MissionRepository;
 import MbemX2.example.JobForMe.Repository.UserRepository;
 import MbemX2.example.JobForMe.enums.ApplicationStatus;
+import MbemX2.example.JobForMe.enums.MissionStatus;
 
 import jakarta.persistence.EntityNotFoundException;
 
@@ -26,6 +27,7 @@ public class MissionService {
     private final MissionRepository missionRepository;
     private final JobApplicationRepository jobApplicationRepository;
     private final UserRepository userRepository;
+    private final NotificationService notificationService;
 
     // Create a mission from an accepted application
     public MissionResponseDto createMission(
@@ -56,11 +58,14 @@ public class MissionService {
             );
         }
 
-        Mission mission = Mission.create(application);
+        Mission savedMission = missionRepository.save(Mission.create(application));
 
-        return MissionMapper.toResponseDto(
-                missionRepository.save(mission)
+        notificationService.createNotification(
+                application.getProviderProfile().getUser().getId(),
+                NotificationMessages.missionCreated(savedMission)
         );
+
+        return MissionMapper.toResponseDto(savedMission);
     }
 
     // Retrieve a mission
@@ -87,6 +92,9 @@ public class MissionService {
 
         mission.start();
 
+        notifyOtherParticipant(mission, userId,
+                NotificationMessages.missionStarted(mission, participant(mission, userId)));
+
         return MissionMapper.toResponseDto(mission);
     }
 
@@ -103,6 +111,9 @@ public class MissionService {
         verifyParticipant(mission, requesterId);
 
         mission.requestCancellation(requester, reason);
+
+        notifyOtherParticipant(mission, requesterId,
+                NotificationMessages.missionCancellationRequested(mission, requester, reason));
 
         return MissionMapper.toResponseDto(mission);
     }
@@ -122,6 +133,11 @@ public class MissionService {
 
         mission.reviewCancellation(reviewer, approved, response);
 
+        notificationService.createNotification(
+                mission.getCancellationRequestedBy().getId(),
+                NotificationMessages.missionCancellationReviewed(mission, approved)
+        );
+
         return MissionMapper.toResponseDto(mission);
     }
 
@@ -138,7 +154,40 @@ public class MissionService {
 
         mission.confirmCompletion(confirmer);
 
+        if (mission.getMissionStatus() == MissionStatus.COMPLETED) {
+            notificationService.createNotification(customerId(mission), NotificationMessages.missionCompleted(mission));
+            notificationService.createNotification(providerUserId(mission), NotificationMessages.missionCompleted(mission));
+        } else {
+            notifyOtherParticipant(mission, confirmerId,
+                    NotificationMessages.missionCompletionConfirmed(mission, confirmer));
+        }
+
         return MissionMapper.toResponseDto(mission);
+    }
+
+    // Notify the participant who did not perform the action
+    private void notifyOtherParticipant(Mission mission, Long actorId, NotificationText text) {
+
+        Long recipient = actorId.equals(customerId(mission))
+                ? providerUserId(mission)
+                : customerId(mission);
+
+        notificationService.createNotification(recipient, text);
+    }
+
+    private static User participant(Mission mission, Long userId) {
+        User customer = mission.getApplication().getJob().getCustomer();
+        return customer.getId().equals(userId)
+                ? customer
+                : mission.getApplication().getProviderProfile().getUser();
+    }
+
+    private static Long customerId(Mission mission) {
+        return mission.getApplication().getJob().getCustomer().getId();
+    }
+
+    private static Long providerUserId(Mission mission) {
+        return mission.getApplication().getProviderProfile().getUser().getId();
     }
 
     // Find a mission

@@ -38,6 +38,12 @@ class JobServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private MbemX2.example.JobForMe.Repository.JobApplicationRepository jobApplicationRepository;
+
+    @Mock
+    private ApplicationRefundService applicationRefundService;
+
     @InjectMocks
     private JobService jobService;
 
@@ -273,7 +279,7 @@ class JobServiceTest {
         User customer = createCustomer(1L);
         Job job = createJob(customer);
 
-        when(jobRepository.findById(10L))
+        when(jobRepository.findByIdForUpdate(10L))
                 .thenReturn(Optional.of(job));
 
         jobService.deleteJob(1L, 10L);
@@ -281,6 +287,7 @@ class JobServiceTest {
         assertEquals(JobStatus.DELETED, job.getStatus());
 
         verify(jobRepository).save(job);
+        verify(applicationRefundService).refundPendingApplications(job);
     }
 
     @Test
@@ -289,7 +296,7 @@ class JobServiceTest {
         User owner = createCustomer(1L);
         Job job = createJob(owner);
 
-        when(jobRepository.findById(10L))
+        when(jobRepository.findByIdForUpdate(10L))
                 .thenReturn(Optional.of(job));
 
         assertThrows(
@@ -298,6 +305,7 @@ class JobServiceTest {
         );
 
         verify(jobRepository, never()).save(any(Job.class));
+        verifyNoInteractions(applicationRefundService);
     }
 }
 

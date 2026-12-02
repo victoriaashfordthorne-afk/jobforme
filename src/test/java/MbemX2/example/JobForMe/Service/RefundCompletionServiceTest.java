@@ -39,6 +39,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -115,7 +116,7 @@ class RefundCompletionServiceTest {
         assertEquals(expectedBalance, profile.getCreditsBalance());
         verify(creditTransactionRepository, never()).save(any());
         verify(adminAuditLogService, never()).recordAction(any(), any(), any(), any(), any(), any());
-        verify(notificationService, never()).createNotification(any(), any(), any());
+        verify(notificationService, never()).createNotification(any(), any(NotificationText.class));
     }
 
     @Test
@@ -152,8 +153,8 @@ class RefundCompletionServiceTest {
         // Audit and notification
         verify(adminAuditLogService).recordAction(eq(ADMIN_ID), eq("COMPLETE_REFUND"), eq("REFUND_REQUEST"),
                 eq(REFUND_ID), contains("7 -> -3"), eq(IP));
-        verify(notificationService).createNotification(eq(PROVIDER_USER_ID), eq(NotificationType.GENERAL),
-                contains("négatif"));
+        verify(notificationService).createNotification(eq(PROVIDER_USER_ID),
+                argThat((NotificationText text) -> text.type() == NotificationType.GENERAL && text.message().contains("négatif")));
     }
 
     @Test
@@ -206,7 +207,7 @@ class RefundCompletionServiceTest {
         verify(creditTransactionRepository, times(1)).save(any());
         verify(operatorTransactionIdService, times(1)).reserveRefundPayout(any(), any(), any());
         verify(adminAuditLogService, times(1)).recordAction(any(), any(), any(), any(), any(), any());
-        verify(notificationService, times(1)).createNotification(any(), any(), any());
+        verify(notificationService, times(1)).createNotification(any(), any(NotificationText.class));
     }
 
     @Test
@@ -283,7 +284,7 @@ class RefundCompletionServiceTest {
         complete(body("OP-REFUND-12", "5000", "XAF"));
 
         assertEquals(5, profile.getCreditsBalance());
-        verify(notificationService).createNotification(eq(PROVIDER_USER_ID), eq(NotificationType.GENERAL),
-                argThat(message -> !message.contains("négatif")));
+        verify(notificationService).createNotification(eq(PROVIDER_USER_ID),
+                argThat((NotificationText text) -> text.type() == NotificationType.GENERAL && !text.message().contains("négatif")));
     }
 }

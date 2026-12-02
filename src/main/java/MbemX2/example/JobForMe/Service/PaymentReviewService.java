@@ -16,7 +16,6 @@ import MbemX2.example.JobForMe.Repository.PaymentRepository;
 import MbemX2.example.JobForMe.Repository.ProviderProfileRepository;
 import MbemX2.example.JobForMe.Repository.UserRepository;
 
-import MbemX2.example.JobForMe.enums.NotificationType;
 import MbemX2.example.JobForMe.enums.OperatorTransactionIdSource;
 import MbemX2.example.JobForMe.enums.PaymentStatus;
 import MbemX2.example.JobForMe.enums.RoleName;
@@ -151,8 +150,7 @@ public class PaymentReviewService {
 
         notificationService.createNotification(
                 providerProfile.getUser().getId(),
-                NotificationType.PAYMENT_SUCCESSFUL,
-                PaymentNotificationMessages.paymentConfirmed(payment)
+                NotificationMessages.paymentConfirmed(payment)
         );
 
         return PaymentMapper.toResponseDto(savedPayment);
@@ -205,8 +203,7 @@ public class PaymentReviewService {
 
         notificationService.createNotification(
                 payment.getProviderProfile().getUser().getId(),
-                NotificationType.GENERAL,
-                PaymentNotificationMessages.paymentRejected(payment, reason)
+                NotificationMessages.paymentRejected(payment, reason)
         );
 
         return PaymentMapper.toResponseDto(savedPayment);

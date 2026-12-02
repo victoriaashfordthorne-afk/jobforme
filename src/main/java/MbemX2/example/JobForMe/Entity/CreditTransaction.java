@@ -20,6 +20,11 @@ import java.time.LocalDateTime;
                 @UniqueConstraint(
                         name = "uk_credit_transactions_payment_type",
                         columnNames = {"payment_id", "transaction_type"}
+                ),
+                // At most one JOB_APPLICATION debit and one REFUND per application.
+                @UniqueConstraint(
+                        name = "uk_credit_transactions_application_type",
+                        columnNames = {"job_application_id", "transaction_type"}
                 )
         }
 )
@@ -71,6 +76,41 @@ public class CreditTransaction {
     @JoinColumn(name = "payment_id", foreignKey = @ForeignKey(name = "fk_credit_transactions_payment"))
     @Schema(hidden = true)
     private Payment payment;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "job_application_id",
+            foreignKey = @ForeignKey(name = "fk_credit_transactions_job_application"))
+    @Schema(hidden = true)
+    private JobApplication jobApplication;
+
+    /**
+     * Records a credit movement caused by a job application (the debit when applying, or the
+     * refund when the job is removed), linked to that application.
+     */
+    public static CreditTransaction createForApplication(
+            ProviderProfile providerProfile,
+            JobApplication jobApplication,
+            TransactionType transactionType,
+            Integer creditAmount,
+            Integer balanceAfter,
+            String description) {
+
+        if (jobApplication == null) {
+            throw new IllegalArgumentException("Job application is required.");
+        }
+
+        CreditTransaction transaction = create(
+                providerProfile,
+                transactionType,
+                creditAmount,
+                balanceAfter,
+                description
+        );
+
+        transaction.jobApplication = jobApplication;
+
+        return transaction;
+    }
 
     /**
      * Records the credits added by a confirmed payment, linked to that payment.

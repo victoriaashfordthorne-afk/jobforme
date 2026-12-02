@@ -39,6 +39,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -178,7 +179,7 @@ class RefundServiceTest {
     private void verifyNoDecisionRecorded() {
         verify(refundRequestRepository, never()).save(any());
         verify(adminAuditLogService, never()).recordAction(any(), any(), any(), any(), any(), any());
-        verify(notificationService, never()).createNotification(any(), any(), any());
+        verify(notificationService, never()).createNotification(any(), any(NotificationText.class));
     }
 
     private void verifyNoCreditChange() {
@@ -489,8 +490,8 @@ class RefundServiceTest {
 
         verify(adminAuditLogService).recordAction(eq(adminId), eq("APPROVE_REFUND"), eq("REFUND_REQUEST"),
                 eq(refundId), contains("Payment verified."), eq(IP));
-        verify(notificationService).createNotification(eq(providerUserId), eq(NotificationType.GENERAL),
-                contains("approuvée"));
+        verify(notificationService).createNotification(eq(providerUserId),
+                argThat((NotificationText text) -> text.type() == NotificationType.GENERAL && text.message().contains("approuvée")));
         verifyNoCreditChange();
     }
 
@@ -560,8 +561,8 @@ class RefundServiceTest {
 
         verify(adminAuditLogService).recordAction(eq(adminId), eq("REJECT_REFUND"), eq("REFUND_REQUEST"),
                 eq(refundId), contains("Insufficient evidence."), eq(IP));
-        verify(notificationService).createNotification(eq(providerUserId), eq(NotificationType.GENERAL),
-                contains("refusée"));
+        verify(notificationService).createNotification(eq(providerUserId),
+                argThat((NotificationText text) -> text.type() == NotificationType.GENERAL && text.message().contains("refusée")));
         verifyNoCreditChange();
     }
 
@@ -613,8 +614,8 @@ class RefundServiceTest {
 
         verify(adminAuditLogService).recordAction(eq(adminId), eq("CANCEL_REFUND"), eq("REFUND_REQUEST"),
                 eq(refundId), contains("The refund could not be sent."), eq(IP));
-        verify(notificationService).createNotification(eq(providerUserId), eq(NotificationType.GENERAL),
-                contains("annulé"));
+        verify(notificationService).createNotification(eq(providerUserId),
+                argThat((NotificationText text) -> text.type() == NotificationType.GENERAL && text.message().contains("annulé")));
         verifyNoCreditChange();
     }
 

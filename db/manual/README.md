@@ -147,6 +147,49 @@ Once step 4 has been used, roll back the **application code only** and keep the 
 effects (reversed credits, `REFUND` ledger entries, negative balances, `REFUNDED` payments) are
 never undone.
 
+## Steps 5 and 6: application refunds and notification keys
+
+Script: `2026-12-02_step5_6_application_refunds_notifications.sql` (rollback:
+`2026-12-02_step5_6_rollback.sql`). Apply after steps 3 and 4, after a full backup, **before**
+deploying the application. Additions only:
+
+| Table | Change |
+|---|---|
+| `credit_transactions` | `job_application_id bigint` (nullable), foreign key `fk_credit_transactions_job_application`, unique `uk_credit_transactions_application_type (job_application_id, transaction_type)` |
+| `notifications` | `message_key varchar(100)`, `message_params varchar(2000)` (both nullable) |
+
+```bash
+pg_dump -Fc -d JobForMe_db -f jobforme_before_step5_6.dump
+psql -d JobForMe_db -v ON_ERROR_STOP=1 -f 2026-12-02_step5_6_application_refunds_notifications.sql
+```
+
+The rollback refuses to run once any credit transaction is linked to an application or any
+notification has a key; then roll back the code only. The development database
+(`ddl-auto: update`) adds these columns by itself when the application starts.
+
+## Administrator account
+
+No endpoint can grant the ADMIN role. Set these environment variables before starting the
+backend; at start-up the account with `ADMIN_EMAIL` becomes an administrator (created if it
+does not exist). Running again changes nothing; an existing account keeps its password.
+
+| Variable | Needed |
+|---|---|
+| `ADMIN_EMAIL` | always |
+| `ADMIN_PASSWORD` | only to create a new account (8 to 72 characters) |
+| `ADMIN_PHONE_NUMBER` | only to create a new account, international format (`+2376…`) |
+| `ADMIN_FULL_NAME` | optional (default "Administrator") |
+
+Remove `ADMIN_PASSWORD` from the environment once the account exists.
+
+## Step 7: SMS
+
+There is no production SMS provider yet. Outside the `dev` profile, requesting a verification
+code returns **503** and nothing is stored; the application logs an error at start-up. In
+`dev`, the code is printed in the backend console. A provider failure also returns 503 (never
+a false "OTP sent"). Adding a real provider means one new `SmsService` implementation and its
+credentials in environment variables (never in `application.yml`).
+
 ## Frontend changes required later (not done in step 4)
 
 The Angular frontend was deliberately left unchanged. To integrate step 4:
@@ -165,3 +208,7 @@ The Angular frontend was deliberately left unchanged. To integrate step 4:
    `PATCH /api/refunds/{id}/cancel` with `{ "reason": "…" }`.
 5. Display the new refund fields (completion details, cancellation reason), `refundedAt` on
    payments, and a negative credit balance with a "buy credits to apply again" message.
+6. Steps 5 and 6: an admin "Delete job" action with a required reason
+   (`DELETE /api/admin/jobs/{id}` with `{ "reason": "…" }`; 409 when a provider was accepted);
+   handle 409 on the customer's own deletion; optionally translate notifications from
+   `messageKey` and `messageParams` (French `message` stays available).

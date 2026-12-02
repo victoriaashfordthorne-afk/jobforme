@@ -134,13 +134,14 @@ public class JobController {
     @DeleteMapping("/{jobId}")
     @Operation(
             summary = "Delete a job",
-            description = "Allows the customer who published a job to soft-delete it."
+            description = "Allows the customer who published a job to soft-delete it. The credit spent on "
+                    + "each pending application is given back to its provider, who is notified."
     )
     @ApiResponses({
-            @ApiResponse(responseCode = "204", description = "Job deleted successfully."),
-            @ApiResponse(responseCode = "400", description = "Unauthorized ownership or invalid job state."),
+            @ApiResponse(responseCode = "204", description = "Job deleted and pending applications refunded."),
+            @ApiResponse(responseCode = "400", description = "Unknown job or not the job's owner."),
             @ApiResponse(responseCode = "401", description = "Authentication required."),
-            @ApiResponse(responseCode = "404", description = "Job not found.")
+            @ApiResponse(responseCode = "409", description = "The job is already deleted or has an accepted provider.")
     })
     public ResponseEntity<Void> deleteJob(
             @Parameter(description = "Unique identifier of the job.", example = "1")

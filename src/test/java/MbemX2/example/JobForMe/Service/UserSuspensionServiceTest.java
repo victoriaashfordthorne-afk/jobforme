@@ -36,6 +36,9 @@ class UserSuspensionServiceTest {
     @Mock
     private UserSuspensionRepository userSuspensionRepository;
 
+    @Mock
+    private NotificationService notificationService;
+
     @InjectMocks
     private UserSuspensionService userSuspensionService;
 

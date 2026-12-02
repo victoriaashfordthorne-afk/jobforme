@@ -3,6 +3,7 @@ package MbemX2.example.JobForMe.Controller;
 
 
 import MbemX2.example.JobForMe.Dto.Admin.CreditAdjustmentRequestDto;
+import MbemX2.example.JobForMe.Dto.Admin.DeleteJobRequestDto;
 import MbemX2.example.JobForMe.Dto.Admin.RefundReviewRequestDto;
 import MbemX2.example.JobForMe.Dto.User.UserSuspensionRequestDto;
 import MbemX2.example.JobForMe.Dto.User.UserSuspensionResponseDto;
@@ -345,6 +346,38 @@ public class AdminController {
                         principal.getUserId(),
                         jobId,
                         reason,
+                        httpRequest.getRemoteAddr()
+                )
+        );
+    }
+
+    @DeleteMapping("/jobs/{jobId}")
+    @Operation(
+            summary = "Delete a job",
+            description = "Removes a job (soft delete) and gives back the credit spent on each of its pending "
+                    + "applications; each provider is notified. Refused when a provider has already been "
+                    + "accepted for the job. The reason is recorded in the audit log."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Job deleted and pending applications refunded."),
+            @ApiResponse(responseCode = "400", description = "Missing reason or unknown job."),
+            @ApiResponse(responseCode = "403", description = "Administrator access required."),
+            @ApiResponse(responseCode = "409", description = "The job is already deleted or has an accepted provider.")
+    })
+    public ResponseEntity<JobResponseDto> deleteJob(
+            @PathVariable Long jobId,
+
+            @Valid @RequestBody DeleteJobRequestDto request,
+
+            @AuthenticationPrincipal UserPrincipal principal,
+
+            HttpServletRequest httpRequest) {
+
+        return ResponseEntity.ok(
+                adminService.deleteJob(
+                        principal.getUserId(),
+                        jobId,
+                        request.reason(),
                         httpRequest.getRemoteAddr()
                 )
         );
