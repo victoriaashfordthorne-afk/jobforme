@@ -735,13 +735,17 @@ public class AdminController {
     @PatchMapping("/refunds/{refundRequestId}/review")
     @Operation(
             summary = "Review a refund request",
-            description = "Approves or rejects a pending refund request and records the administrator's decision."
+            description = "Approves or rejects a pending refund request. decision must be APPROVED or REJECTED and "
+                    + "adminResponse (the reason) is required. Same business logic, audit entry and notification as "
+                    + "PATCH /api/refunds/{id}/approve and /reject. Approval does not send money or change credits; "
+                    + "use PATCH /api/refunds/{id}/cancel and /complete for the next steps."
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Refund request reviewed successfully."),
-            @ApiResponse(responseCode = "400", description = "Invalid refund decision."),
-            @ApiResponse(responseCode = "404", description = "Refund request not found."),
-            @ApiResponse(responseCode = "403", description = "Administrator access required.")
+            @ApiResponse(responseCode = "400", description = "Missing or unsupported decision, missing reason, or unknown refund request."),
+            @ApiResponse(responseCode = "401", description = "Authentication required."),
+            @ApiResponse(responseCode = "403", description = "Administrator access required."),
+            @ApiResponse(responseCode = "409", description = "The refund request is not pending.")
     })
     public ResponseEntity<RefundResponseDto> reviewRefundRequest(
             @PathVariable Long refundRequestId,

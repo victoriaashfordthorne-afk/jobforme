@@ -153,6 +153,25 @@ public class ProviderProfile {
         creditsBalance += amount;
     }
 
+    /**
+     * Removes the full number of credits bought with a payment whose money has been refunded.
+     * Unlike {@link #deductCredits(int)}, the balance may become negative: the provider then owes
+     * those credits and cannot apply for jobs until the balance is restored.
+     */
+    public void reverseCreditsForRefund(int amount) {
+        if (amount <= 0) {
+            throw new IllegalArgumentException(
+                    "Credits to reverse must be greater than zero."
+            );
+        }
+
+        creditsBalance -= amount;
+    }
+
+    public boolean hasNegativeBalance() {
+        return creditsBalance != null && creditsBalance < 0;
+    }
+
     public void adjustCredits(int amount) {
         if (amount == 0) {
             throw new IllegalArgumentException(

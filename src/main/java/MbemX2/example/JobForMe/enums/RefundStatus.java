@@ -4,5 +4,7 @@ public enum RefundStatus {
     PENDING,
     APPROVED,
     REJECTED,
-    COMPLETED
+    COMPLETED,
+    /** An approved refund withdrawn by an administrator before the money was sent. */
+    CANCELLED
 }

@@ -211,7 +211,8 @@ class CreditServiceTest {
         when(userRepository.findById(userId))
                 .thenReturn(Optional.of(user));
 
-        when(providerProfileRepository.findByUser(user))
+        // Step 4: the bonus takes the provider row lock like every other balance change.
+        when(providerProfileRepository.findByUserForUpdate(user))
                 .thenReturn(Optional.of(providerProfile));
 
         AtomicInteger balance = new AtomicInteger(0);
@@ -273,7 +274,7 @@ class CreditServiceTest {
         when(userRepository.findById(userId))
                 .thenReturn(Optional.of(user));
 
-        when(providerProfileRepository.findByUser(user))
+        when(providerProfileRepository.findByUserForUpdate(user))
                 .thenReturn(Optional.of(providerProfile));
 
         when(providerProfile.getCreditsBalance()).thenReturn(5);
@@ -316,7 +317,7 @@ class CreditServiceTest {
         when(userRepository.findById(userId))
                 .thenReturn(Optional.of(user));
 
-        when(providerProfileRepository.findByUser(user))
+        when(providerProfileRepository.findByUserForUpdate(user))
                 .thenReturn(Optional.empty());
 
         assertThrows(

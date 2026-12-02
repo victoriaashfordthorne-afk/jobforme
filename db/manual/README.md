@@ -75,3 +75,93 @@ Export the data the rollback deletes (read-only commands):
 ```
 
 Then take a full backup (step 1 above) and run the rollback script with `psql` in the same way.
+
+## Step 4: payment refunds
+
+| File | Purpose |
+|---|---|
+| `2026-11-25_step4_precheck_readonly.sql` | Read-only inspection to run first (constraint names, duplicates, historical refunds) |
+| `2026-11-25_step4_refunds.sql` | Forward migration |
+| `2026-11-25_step4_refunds_rollback.sql` | Rollback, only for a database where step 4 was never used |
+
+Changes (no existing row is inserted, updated or deleted):
+
+- `refund_requests`: 10 nullable columns (`reviewed_by`, `cancelled_at`, `cancelled_by`,
+  `cancellation_reason`, `completed_at`, `completed_by`, `refund_operator_transaction_id`,
+  `refunded_amount`, `refunded_currency`, `completion_note`); foreign keys
+  `fk_refund_requests_reviewed_by`, `fk_refund_requests_cancelled_by`,
+  `fk_refund_requests_completed_by`; `uk_refund_requests_payment UNIQUE (payment_id)` (one refund
+  request per payment, ever); the status CHECK widened with `CANCELLED`;
+  `ck_refund_requests_completed_details` (`NOT VALID`: applies to rows written from now on);
+  indexes `idx_refund_requests_status` and `idx_refund_requests_provider_created`.
+- `payments`: nullable `refunded_at`.
+- `payment_operator_transaction_ids`: the `source` CHECK widened with `REFUND_PAYOUT`, so refund
+  payout IDs are reserved permanently per payment method like payment receipts.
+- `credit_transactions`: no change (step 3 already allows one `REFUND` entry per payment).
+
+The two CHECK constraints are found **by their column**, not by name: the migration stops with no
+changes unless exactly one single-column CHECK exists on `refund_requests.refund_status` and on
+`payment_operator_transaction_ids.source`. The helper function lives in `pg_temp` (this session
+only) and is never stored in the schema.
+
+### 1. Read-only pre-check
+
+Two independent read-only guarantees: the session setting and the `READ ONLY` transaction.
+
+```powershell
+$env:PGOPTIONS = "-c default_transaction_read_only=on"
+& "C:\Program Files\PostgreSQL\18\bin\psql.exe" --host=<host> --port=5432 --username=<user> --dbname=<database> --password --set ON_ERROR_STOP=1 --file="db/manual/2026-11-25_step4_precheck_readonly.sql" --output="jobforme-step4-precheck.txt"
+Remove-Item Env:PGOPTIONS
+```
+
+Expected: query 1 shows `1` on both rows; queries 3 and 4 return no rows. If query 1 shows 0 or
+more than 1, do not migrate; investigate first (the migration would stop safely anyway).
+
+Query 4 lists refunds marked `COMPLETED` by the old code, which never reversed credits. They are
+**never changed automatically**: the migration only counts them (`NOTICE`), and the application
+refuses to complete them again (409). Any correction is a decision for an administrator, made
+through an audited credit adjustment.
+
+### 2. Apply
+
+1. Full backup (`pg_dump --format=custom`, see step 3 above).
+2. Test the forward script on a staging copy restored from that backup.
+3. Apply in a quiet period with `psql --set ON_ERROR_STOP=1 --file=db/manual/2026-11-25_step4_refunds.sql`;
+   note the `NOTICE` lines (historical refunds count, the CHECKs replaced).
+4. Verify: `\d public.refund_requests`, `\d public.payment_operator_transaction_ids`, `\d public.payments`.
+5. Then deploy the application with step 4.
+
+**Development database:** `ddl-auto: update` adds columns, foreign keys, unique constraints and
+indexes by itself, but **never changes CHECK constraints**. Run the forward script on the
+development database (after a backup) before cancelling or completing refunds there; otherwise
+those operations fail on the old CHECKs.
+
+### 3. Rolling back
+
+The rollback script refuses to run, changing nothing, if **any** step 4 history exists: cancelled
+or completed refunds, any value in the new `refund_requests` columns, `payments.refunded_at`, any
+`REFUND_PAYOUT` reservation, or any `REFUND` ledger entry linked to a payment. It contains no
+`DELETE` or `UPDATE` and never touches `credit_transactions`, reservations or refund rows.
+
+Once step 4 has been used, roll back the **application code only** and keep the schema. Money
+effects (reversed credits, `REFUND` ledger entries, negative balances, `REFUNDED` payments) are
+never undone.
+
+## Frontend changes required later (not done in step 4)
+
+The Angular frontend was deliberately left unchanged. To integrate step 4:
+
+1. Refund decision dialog: require a reason for **approval** as well as rejection
+   (`frontend/src/app/features/admin/admin-pages.ts`, around lines 638–640). Approving without a
+   reason now returns 400.
+2. "Complete" action: show a form for the refund operator transaction ID, the amount (prefilled
+   with the payment amount, read-only) and the currency (`XAF`), and send them as the JSON body of
+   `PATCH /api/refunds/{id}/complete` (`frontend/src/app/core/api/api.ts` line 217 and
+   `admin-pages.ts` around lines 646–649). A call without a body now returns 400.
+3. `CANCELLED` status: add it to `RefundStatus` (`frontend/src/app/core/models/api.models.ts`
+   line 19), to the status filter (`admin-pages.ts` line 622) and to the French and English
+   translations (`frontend/i18n-src/01-common.json`, `refundStatus`).
+4. Cancel action: a button on approved refunds with a required reason, calling
+   `PATCH /api/refunds/{id}/cancel` with `{ "reason": "…" }`.
+5. Display the new refund fields (completion details, cancellation reason), `refundedAt` on
+   payments, and a negative credit balance with a "buy credits to apply again" message.

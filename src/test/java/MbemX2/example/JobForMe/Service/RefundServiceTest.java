@@ -7,12 +7,16 @@ import MbemX2.example.JobForMe.Entity.Payment;
 import MbemX2.example.JobForMe.Entity.ProviderProfile;
 import MbemX2.example.JobForMe.Entity.RefundRequest;
 import MbemX2.example.JobForMe.Entity.User;
+import MbemX2.example.JobForMe.Repository.CreditTransactionRepository;
 import MbemX2.example.JobForMe.Repository.PaymentRepository;
 import MbemX2.example.JobForMe.Repository.ProviderProfileRepository;
 import MbemX2.example.JobForMe.Repository.RefundRequestRepository;
 import MbemX2.example.JobForMe.Repository.UserRepository;
+import MbemX2.example.JobForMe.enums.NotificationType;
 import MbemX2.example.JobForMe.enums.PaymentStatus;
 import MbemX2.example.JobForMe.enums.RefundStatus;
+import MbemX2.example.JobForMe.enums.RoleName;
+import MbemX2.example.JobForMe.exception.OperationForbiddenException;
 
 import jakarta.persistence.EntityNotFoundException;
 
@@ -23,39 +27,49 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+/**
+ * RefundService: provider requests, listings, and the approve / reject / cancel decisions.
+ * Completion (the credit reversal) is covered in RefundCompletionServiceTest.
+ */
 @ExtendWith(MockitoExtension.class)
 class RefundServiceTest {
 
-    @Mock
-    private RefundRequestRepository refundRequestRepository;
-
-    @Mock
-    private PaymentRepository paymentRepository;
-
-    @Mock
-    private ProviderProfileRepository providerProfileRepository;
-
-    @Mock
-    private UserRepository userRepository;
+    @Mock private RefundRequestRepository refundRequestRepository;
+    @Mock private PaymentRepository paymentRepository;
+    @Mock private ProviderProfileRepository providerProfileRepository;
+    @Mock private UserRepository userRepository;
+    @Mock private CreditTransactionRepository creditTransactionRepository;
+    @Mock private OperatorTransactionIdService operatorTransactionIdService;
+    @Mock private AdminAuditLogService adminAuditLogService;
+    @Mock private NotificationService notificationService;
 
     @InjectMocks
     private RefundService refundService;
 
     private final Long userId = 1L;
+    private final Long adminId = 2L;
+    private final Long providerUserId = 3L;
     private final Long profileId = 10L;
     private final Long paymentId = 20L;
     private final Long refundId = 30L;
+    private static final String IP = "127.0.0.1";
 
     // --------------------------------------------------
     // HELPER METHODS
@@ -71,6 +85,16 @@ class RefundServiceTest {
         return user;
     }
 
+    private User createAdmin() {
+
+        User admin = mock(User.class);
+
+        lenient().when(admin.getRoles()).thenReturn(new HashSet<>(Set.of(RoleName.ADMIN)));
+        lenient().when(userRepository.findById(adminId)).thenReturn(Optional.of(admin));
+
+        return admin;
+    }
+
     private ProviderProfile createProviderProfile(User user) {
 
         ProviderProfile profile = mock(ProviderProfile.class);
@@ -79,6 +103,18 @@ class RefundServiceTest {
 
         when(providerProfileRepository.findByUser(user))
                 .thenReturn(Optional.of(profile));
+
+        return profile;
+    }
+
+    private ProviderProfile profileWithUser() {
+
+        User providerUser = mock(User.class);
+        lenient().when(providerUser.getId()).thenReturn(providerUserId);
+
+        ProviderProfile profile = mock(ProviderProfile.class);
+        lenient().when(profile.getId()).thenReturn(profileId);
+        lenient().when(profile.getUser()).thenReturn(providerUser);
 
         return profile;
     }
@@ -97,6 +133,12 @@ class RefundServiceTest {
 
         lenient().when(payment.getAmount())
                 .thenReturn(new BigDecimal("5000.00"));
+
+        lenient().when(payment.getTransactionReference())
+                .thenReturn("JF-ABCD2345");
+
+        lenient().when(payment.getCreditsToReceive())
+                .thenReturn(10);
 
         return payment;
     }
@@ -122,24 +164,47 @@ class RefundServiceTest {
         return refund;
     }
 
+    private RefundRequest lockedRefund() {
+
+        ProviderProfile profile = profileWithUser();
+        RefundRequest refund = createRefundRequest(profile, createSuccessfulPayment(profile));
+
+        lenient().when(refundRequestRepository.findByIdForUpdate(refundId)).thenReturn(Optional.of(refund));
+        lenient().when(refundRequestRepository.save(refund)).thenReturn(refund);
+
+        return refund;
+    }
+
+    private void verifyNoDecisionRecorded() {
+        verify(refundRequestRepository, never()).save(any());
+        verify(adminAuditLogService, never()).recordAction(any(), any(), any(), any(), any(), any());
+        verify(notificationService, never()).createNotification(any(), any(), any());
+    }
+
+    private void verifyNoCreditChange() {
+        verify(providerProfileRepository, never()).findByIdForUpdate(any());
+        verify(creditTransactionRepository, never()).save(any());
+        verify(operatorTransactionIdService, never()).reserveRefundPayout(any(), any(), any());
+    }
+
     // --------------------------------------------------
     // REQUEST REFUND
     // --------------------------------------------------
 
     @Test
-    void requestRefundShouldCreatePendingRefund() {
+    void requestRefundShouldCreatePendingRefundUnderThePaymentLock() {
 
         User user = createUser();
         ProviderProfile profile = createProviderProfile(user);
         Payment payment = createSuccessfulPayment(profile);
 
-        when(paymentRepository.findById(paymentId))
+        when(paymentRepository.findByIdForUpdate(paymentId))
                 .thenReturn(Optional.of(payment));
 
         when(refundRequestRepository.existsByPayment(payment))
                 .thenReturn(false);
 
-        when(refundRequestRepository.save(any(RefundRequest.class)))
+        when(refundRequestRepository.saveAndFlush(any(RefundRequest.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
         RefundRequestDto request = new RefundRequestDto(
@@ -153,13 +218,13 @@ class RefundServiceTest {
         assertNotNull(result);
         assertEquals(paymentId, result.paymentId());
         assertEquals(new BigDecimal("5000.00"), result.amount());
-        assertEquals(
-                "Payment was made by mistake.",
-                result.reason()
-        );
+        assertEquals("Payment was made by mistake.", result.reason());
         assertEquals(RefundStatus.PENDING, result.status());
+        assertEquals("JF-ABCD2345", result.paymentTransactionReference());
+        assertEquals(10, result.creditsToReverse());
 
-        verify(refundRequestRepository).save(any(RefundRequest.class));
+        verify(refundRequestRepository).saveAndFlush(any(RefundRequest.class));
+        verifyNoCreditChange();
     }
 
     @Test
@@ -176,7 +241,7 @@ class RefundServiceTest {
                 () -> refundService.requestRefund(userId, request)
         );
 
-        verify(paymentRepository, never()).findById(any());
+        verify(paymentRepository, never()).findByIdForUpdate(any());
     }
 
     @Test
@@ -195,7 +260,7 @@ class RefundServiceTest {
                 () -> refundService.requestRefund(userId, request)
         );
 
-        verify(paymentRepository, never()).findById(any());
+        verify(paymentRepository, never()).findByIdForUpdate(any());
     }
 
     @Test
@@ -204,7 +269,7 @@ class RefundServiceTest {
         User user = createUser();
         createProviderProfile(user);
 
-        when(paymentRepository.findById(paymentId))
+        when(paymentRepository.findByIdForUpdate(paymentId))
                 .thenReturn(Optional.empty());
 
         RefundRequestDto request =
@@ -228,7 +293,7 @@ class RefundServiceTest {
 
         Payment payment = createSuccessfulPayment(anotherProfile);
 
-        when(paymentRepository.findById(paymentId))
+        when(paymentRepository.findByIdForUpdate(paymentId))
                 .thenReturn(Optional.of(payment));
 
         RefundRequestDto request =
@@ -236,11 +301,11 @@ class RefundServiceTest {
 
         // Ownership: returned as HTTP 403.
         assertThrows(
-                MbemX2.example.JobForMe.exception.OperationForbiddenException.class,
+                OperationForbiddenException.class,
                 () -> refundService.requestRefund(userId, request)
         );
 
-        verify(refundRequestRepository, never()).save(any());
+        verify(refundRequestRepository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -254,7 +319,7 @@ class RefundServiceTest {
         when(payment.getPaymentStatus())
                 .thenReturn(PaymentStatus.PENDING);
 
-        when(paymentRepository.findById(paymentId))
+        when(paymentRepository.findByIdForUpdate(paymentId))
                 .thenReturn(Optional.of(payment));
 
         RefundRequestDto request =
@@ -265,7 +330,7 @@ class RefundServiceTest {
                 () -> refundService.requestRefund(userId, request)
         );
 
-        verify(refundRequestRepository, never()).save(any());
+        verify(refundRequestRepository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -275,7 +340,7 @@ class RefundServiceTest {
         ProviderProfile profile = createProviderProfile(user);
         Payment payment = createSuccessfulPayment(profile);
 
-        when(paymentRepository.findById(paymentId))
+        when(paymentRepository.findByIdForUpdate(paymentId))
                 .thenReturn(Optional.of(payment));
 
         when(refundRequestRepository.existsByPayment(payment))
@@ -289,11 +354,31 @@ class RefundServiceTest {
                 () -> refundService.requestRefund(userId, request)
         );
 
-        verify(refundRequestRepository, never()).save(any());
+        verify(refundRequestRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void requestRefundShouldReportARaceLostOnTheUniqueConstraintAsAConflict() {
+
+        User user = createUser();
+        ProviderProfile profile = createProviderProfile(user);
+        Payment payment = createSuccessfulPayment(profile);
+
+        when(paymentRepository.findByIdForUpdate(paymentId)).thenReturn(Optional.of(payment));
+        when(refundRequestRepository.existsByPayment(payment)).thenReturn(false);
+        when(refundRequestRepository.saveAndFlush(any()))
+                .thenThrow(new DataIntegrityViolationException("uk_refund_requests_payment"));
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> refundService.requestRefund(userId, new RefundRequestDto(paymentId, "Incorrect payment."))
+        );
+
+        assertEquals("A refund request already exists for this payment.", exception.getMessage());
     }
 
     // --------------------------------------------------
-    // GET MY REFUND REQUESTS
+    // LISTINGS
     // --------------------------------------------------
 
     @Test
@@ -314,9 +399,6 @@ class RefundServiceTest {
 
         assertEquals(1, result.size());
         assertEquals(RefundStatus.PENDING, result.get(0).status());
-
-        verify(refundRequestRepository)
-                .findByProviderProfileOrderByCreatedAtDesc(profile);
     }
 
     @Test
@@ -329,16 +411,8 @@ class RefundServiceTest {
                 .findByProviderProfileOrderByCreatedAtDesc(profile))
                 .thenReturn(List.of());
 
-        List<RefundResponseDto> result =
-                refundService.getMyRefundRequests(userId);
-
-        assertNotNull(result);
-        assertTrue(result.isEmpty());
+        assertTrue(refundService.getMyRefundRequests(userId).isEmpty());
     }
-
-    // --------------------------------------------------
-    // GET REFUNDS BY STATUS
-    // --------------------------------------------------
 
     @Test
     void getRefundRequestsByStatusShouldReturnMatchingRefunds() {
@@ -358,21 +432,13 @@ class RefundServiceTest {
     }
 
     @Test
-    void getRefundRequestsByStatusShouldReturnEmptyList() {
+    void getRefundRequestsByStatusShouldAcceptCancelled() {
 
-        when(refundRequestRepository.findByRefundStatus(RefundStatus.REJECTED))
+        when(refundRequestRepository.findByRefundStatus(RefundStatus.CANCELLED))
                 .thenReturn(List.of());
 
-        List<RefundResponseDto> result =
-                refundService.getRefundRequestsByStatus(RefundStatus.REJECTED);
-
-        assertNotNull(result);
-        assertTrue(result.isEmpty());
+        assertTrue(refundService.getRefundRequestsByStatus(RefundStatus.CANCELLED).isEmpty());
     }
-
-    // --------------------------------------------------
-    // GET REFUND BY ID
-    // --------------------------------------------------
 
     @Test
     void getRefundRequestByIdShouldReturnRefund() {
@@ -405,189 +471,209 @@ class RefundServiceTest {
     }
 
     // --------------------------------------------------
-    // APPROVE REFUND
+    // APPROVE
     // --------------------------------------------------
 
     @Test
-    void approveRefundShouldApprovePendingRequest() {
+    void approveRecordsTheAdministratorReasonAuditAndNotificationWithoutTouchingCredits() {
 
-        ProviderProfile profile = mock(ProviderProfile.class);
-        Payment payment = createSuccessfulPayment(profile);
-        RefundRequest refund = createRefundRequest(profile, payment);
+        User admin = createAdmin();
+        RefundRequest refund = lockedRefund();
 
-        when(refundRequestRepository.findById(refundId))
-                .thenReturn(Optional.of(refund));
-
-        when(refundRequestRepository.save(refund))
-                .thenReturn(refund);
-
-        RefundResponseDto result =
-                refundService.approveRefund(refundId, "Refund approved.");
+        RefundResponseDto result = refundService.approveRefund(adminId, refundId, "  Payment verified.  ", IP);
 
         assertEquals(RefundStatus.APPROVED, result.status());
-        assertEquals("Refund approved.", result.adminResponse());
+        assertEquals("Payment verified.", result.adminResponse());
         assertNotNull(result.reviewedAt());
+        assertSame(admin, refund.getReviewedBy());
 
-        verify(refundRequestRepository).save(refund);
+        verify(adminAuditLogService).recordAction(eq(adminId), eq("APPROVE_REFUND"), eq("REFUND_REQUEST"),
+                eq(refundId), contains("Payment verified."), eq(IP));
+        verify(notificationService).createNotification(eq(providerUserId), eq(NotificationType.GENERAL),
+                contains("approuvée"));
+        verifyNoCreditChange();
     }
 
     @Test
-    void approveRefundShouldThrowWhenRequestDoesNotExist() {
+    void approveRequiresAReason() {
 
-        when(refundRequestRepository.findById(refundId))
-                .thenReturn(Optional.empty());
+        createAdmin();
+        RefundRequest refund = lockedRefund();
 
-        assertThrows(
-                EntityNotFoundException.class,
-                () -> refundService.approveRefund(refundId, "Approved.")
-        );
+        assertThrows(IllegalArgumentException.class,
+                () -> refundService.approveRefund(adminId, refundId, "   ", IP));
 
-        verify(refundRequestRepository, never()).save(any());
+        assertEquals(RefundStatus.PENDING, refund.getRefundStatus());
+        verifyNoDecisionRecorded();
     }
 
     @Test
-    void approveRefundShouldRejectAlreadyReviewedRequest() {
+    void approvingTwiceIsAConflict() {
 
-        ProviderProfile profile = mock(ProviderProfile.class);
-        Payment payment = createSuccessfulPayment(profile);
-        RefundRequest refund = createRefundRequest(profile, payment);
+        User admin = createAdmin();
+        RefundRequest refund = lockedRefund();
+        refund.approve(admin, "First approval.");
 
-        refund.approve("Already approved.");
+        assertThrows(IllegalStateException.class,
+                () -> refundService.approveRefund(adminId, refundId, "Second approval.", IP));
 
-        when(refundRequestRepository.findById(refundId))
-                .thenReturn(Optional.of(refund));
+        verifyNoDecisionRecorded();
+    }
 
-        assertThrows(
-                IllegalStateException.class,
-                () -> refundService.approveRefund(refundId, "Approve again.")
-        );
+    @Test
+    void approveByANonAdministratorIsForbidden() {
 
-        verify(refundRequestRepository, never()).save(any());
+        User admin = createAdmin();
+        when(admin.getRoles()).thenReturn(new HashSet<>(Set.of(RoleName.SERVICE_PROVIDER)));
+
+        assertThrows(SecurityException.class,
+                () -> refundService.approveRefund(adminId, refundId, "Approved.", IP));
+
+        verify(refundRequestRepository, never()).findByIdForUpdate(any());
+    }
+
+    @Test
+    void approveAnUnknownRefundIsNotFound() {
+
+        createAdmin();
+        when(refundRequestRepository.findByIdForUpdate(refundId)).thenReturn(Optional.empty());
+
+        assertThrows(EntityNotFoundException.class,
+                () -> refundService.approveRefund(adminId, refundId, "Approved.", IP));
     }
 
     // --------------------------------------------------
-    // REJECT REFUND
+    // REJECT
     // --------------------------------------------------
 
     @Test
-    void rejectRefundShouldRejectPendingRequest() {
+    void rejectRecordsTheAdministratorReasonAuditAndNotification() {
 
-        ProviderProfile profile = mock(ProviderProfile.class);
-        Payment payment = createSuccessfulPayment(profile);
-        RefundRequest refund = createRefundRequest(profile, payment);
+        User admin = createAdmin();
+        RefundRequest refund = lockedRefund();
 
-        when(refundRequestRepository.findById(refundId))
-                .thenReturn(Optional.of(refund));
-
-        when(refundRequestRepository.save(refund))
-                .thenReturn(refund);
-
-        RefundResponseDto result =
-                refundService.rejectRefund(refundId, "Insufficient evidence.");
+        RefundResponseDto result = refundService.rejectRefund(adminId, refundId, "Insufficient evidence.", IP);
 
         assertEquals(RefundStatus.REJECTED, result.status());
         assertEquals("Insufficient evidence.", result.adminResponse());
-        assertNotNull(result.reviewedAt());
+        assertSame(admin, refund.getReviewedBy());
+
+        verify(adminAuditLogService).recordAction(eq(adminId), eq("REJECT_REFUND"), eq("REFUND_REQUEST"),
+                eq(refundId), contains("Insufficient evidence."), eq(IP));
+        verify(notificationService).createNotification(eq(providerUserId), eq(NotificationType.GENERAL),
+                contains("refusée"));
+        verifyNoCreditChange();
     }
 
     @Test
-    void rejectRefundShouldRejectBlankAdminResponse() {
+    void rejectRequiresAReason() {
 
-        ProviderProfile profile = mock(ProviderProfile.class);
-        Payment payment = createSuccessfulPayment(profile);
-        RefundRequest refund = createRefundRequest(profile, payment);
+        createAdmin();
+        lockedRefund();
 
-        when(refundRequestRepository.findById(refundId))
-                .thenReturn(Optional.of(refund));
+        assertThrows(IllegalArgumentException.class,
+                () -> refundService.rejectRefund(adminId, refundId, " ", IP));
 
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> refundService.rejectRefund(refundId, " ")
-        );
-
-        verify(refundRequestRepository, never()).save(any());
+        verifyNoDecisionRecorded();
     }
 
     @Test
-    void rejectRefundShouldThrowWhenRequestIsNotPending() {
+    void anApprovedRefundCannotBeRejected() {
 
-        ProviderProfile profile = mock(ProviderProfile.class);
-        Payment payment = createSuccessfulPayment(profile);
-        RefundRequest refund = createRefundRequest(profile, payment);
+        User admin = createAdmin();
+        RefundRequest refund = lockedRefund();
+        refund.approve(admin, "Approved.");
 
-        refund.approve("Approved.");
+        assertThrows(IllegalStateException.class,
+                () -> refundService.rejectRefund(adminId, refundId, "Changed my mind.", IP));
 
-        when(refundRequestRepository.findById(refundId))
-                .thenReturn(Optional.of(refund));
-
-        assertThrows(
-                IllegalStateException.class,
-                () -> refundService.rejectRefund(refundId, "Reject.")
-        );
-
-        verify(refundRequestRepository, never()).save(any());
+        assertEquals(RefundStatus.APPROVED, refund.getRefundStatus());
+        verifyNoDecisionRecorded();
     }
 
     // --------------------------------------------------
-    // COMPLETE REFUND
+    // CANCEL
     // --------------------------------------------------
 
     @Test
-    void completeRefundShouldMarkApprovedRefundAsCompleted() {
+    void cancelAnApprovedRefundRecordsItAsCancelledNotRejected() {
 
-        ProviderProfile profile = mock(ProviderProfile.class);
-        Payment payment = mock(Payment.class);
+        User admin = createAdmin();
+        RefundRequest refund = lockedRefund();
+        refund.approve(admin, "Approved.");
 
-        when(payment.getId()).thenReturn(paymentId);
-        when(payment.getAmount()).thenReturn(new BigDecimal("5000.00"));
+        RefundResponseDto result = refundService.cancelRefund(adminId, refundId,
+                "The refund could not be sent.", IP);
 
-        RefundRequest refund = createRefundRequest(profile, payment);
-        refund.approve("Refund approved.");
+        assertEquals(RefundStatus.CANCELLED, result.status());
+        assertEquals("The refund could not be sent.", result.cancellationReason());
+        assertNotNull(result.cancelledAt());
+        assertEquals("Approved.", result.adminResponse(), "the approval reason is kept");
+        assertSame(admin, refund.getCancelledBy());
 
-        when(refundRequestRepository.findById(refundId))
-                .thenReturn(Optional.of(refund));
-
-        when(refundRequestRepository.save(refund))
-                .thenReturn(refund);
-
-        RefundResponseDto result =
-                refundService.completeRefund(refundId);
-
-        assertEquals(RefundStatus.COMPLETED, result.status());
-        assertNotNull(result.reviewedAt());
-
-        verify(payment).markAsRefunded();
-        verify(refundRequestRepository).save(refund);
+        verify(adminAuditLogService).recordAction(eq(adminId), eq("CANCEL_REFUND"), eq("REFUND_REQUEST"),
+                eq(refundId), contains("The refund could not be sent."), eq(IP));
+        verify(notificationService).createNotification(eq(providerUserId), eq(NotificationType.GENERAL),
+                contains("annulé"));
+        verifyNoCreditChange();
     }
 
     @Test
-    void completeRefundShouldRejectPendingRefund() {
+    void cancelRequiresAReason() {
 
-        ProviderProfile profile = mock(ProviderProfile.class);
-        Payment payment = createSuccessfulPayment(profile);
-        RefundRequest refund = createRefundRequest(profile, payment);
+        User admin = createAdmin();
+        RefundRequest refund = lockedRefund();
+        refund.approve(admin, "Approved.");
 
-        when(refundRequestRepository.findById(refundId))
-                .thenReturn(Optional.of(refund));
+        assertThrows(IllegalArgumentException.class,
+                () -> refundService.cancelRefund(adminId, refundId, "", IP));
 
-        assertThrows(
-                IllegalStateException.class,
-                () -> refundService.completeRefund(refundId)
-        );
-
-        verify(payment, never()).markAsRefunded();
-        verify(refundRequestRepository, never()).save(any());
+        assertEquals(RefundStatus.APPROVED, refund.getRefundStatus());
+        verifyNoDecisionRecorded();
     }
 
     @Test
-    void completeRefundShouldThrowWhenRequestDoesNotExist() {
+    void aPendingRefundCannotBeCancelled() {
 
-        when(refundRequestRepository.findById(refundId))
-                .thenReturn(Optional.empty());
+        createAdmin();
+        lockedRefund();
 
-        assertThrows(
-                EntityNotFoundException.class,
-                () -> refundService.completeRefund(refundId)
-        );
+        IllegalStateException exception = assertThrows(IllegalStateException.class,
+                () -> refundService.cancelRefund(adminId, refundId, "Cancel.", IP));
+
+        assertTrue(exception.getMessage().contains("reject it instead"));
+        verifyNoDecisionRecorded();
+    }
+
+    @Test
+    void aCompletedRefundCannotBeCancelled() {
+
+        createAdmin();
+        RefundRequest refund = lockedRefund();
+        ReflectionTestUtils.setField(refund, "refundStatus", RefundStatus.COMPLETED);
+
+        assertThrows(IllegalStateException.class,
+                () -> refundService.cancelRefund(adminId, refundId, "Cancel.", IP));
+
+        assertEquals(RefundStatus.COMPLETED, refund.getRefundStatus());
+        verifyNoDecisionRecorded();
+    }
+
+    @Test
+    void decisionsNeverReverseCredits() {
+
+        User admin = createAdmin();
+        RefundRequest refund = lockedRefund();
+
+        refundService.approveRefund(adminId, refundId, "Approved.", IP);
+        refundService.cancelRefund(adminId, refundId, "Cancelled.", IP);
+
+        verify(providerProfileRepository, never()).findByIdForUpdate(any());
+        verify(creditTransactionRepository, never()).save(any());
+        verify(paymentRepository, never()).findByIdForUpdate(any());
+        verify(refund.getPayment(), never()).markAsRefunded();
+        assertSame(admin, refund.getCancelledBy());
+        verifyNoMoreInteractions(creditTransactionRepository);
+        verify(refund.getProviderProfile(), never()).reverseCreditsForRefund(anyInt());
     }
 }

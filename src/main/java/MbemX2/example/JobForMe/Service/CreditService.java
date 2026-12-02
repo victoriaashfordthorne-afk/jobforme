@@ -67,8 +67,17 @@ public class CreditService {
 
     public Integer awardInitialBonus(Long userId) {
 
+        User user = userRepository.findById(userId)
+                .orElseThrow(() ->
+                        new EntityNotFoundException("User not found.")
+                );
+
+        // Provider row lock shared with every other balance change.
         ProviderProfile providerProfile =
-                findProviderProfileByUserId(userId);
+                providerProfileRepository.findByUserForUpdate(user)
+                        .orElseThrow(() ->
+                                new EntityNotFoundException("Provider profile not found.")
+                        );
 
         boolean alreadyReceivedBonus =
                 creditTransactionRepository

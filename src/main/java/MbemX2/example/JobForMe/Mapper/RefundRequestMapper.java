@@ -2,8 +2,8 @@ package MbemX2.example.JobForMe.Mapper;
 
 
 
-
 import MbemX2.example.JobForMe.Dto.Refund.RefundResponseDto;
+import MbemX2.example.JobForMe.Entity.Payment;
 import MbemX2.example.JobForMe.Entity.RefundRequest;
 
 public class RefundRequestMapper {
@@ -18,15 +18,26 @@ public class RefundRequestMapper {
             return null;
         }
 
+        Payment payment = refundRequest.getPayment();
+
         return new RefundResponseDto(
                 refundRequest.getId(),
-                refundRequest.getPayment().getId(),
-                refundRequest.getPayment().getAmount(),
+                payment.getId(),
+                payment.getAmount(),
                 refundRequest.getReason(),
                 refundRequest.getRefundStatus(),
                 refundRequest.getAdminResponse(),
                 refundRequest.getCreatedAt(),
-                refundRequest.getReviewedAt()
+                refundRequest.getReviewedAt(),
+                payment.getTransactionReference(),
+                payment.getCreditsToReceive(),
+                refundRequest.getCompletedAt(),
+                refundRequest.getRefundOperatorTransactionId(),
+                refundRequest.getRefundedAmount(),
+                refundRequest.getRefundedCurrency(),
+                refundRequest.getCompletionNote(),
+                refundRequest.getCancelledAt(),
+                refundRequest.getCancellationReason()
         );
     }
 }

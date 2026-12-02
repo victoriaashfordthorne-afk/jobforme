@@ -32,6 +32,12 @@ import java.time.LocalDateTime;
 @Schema(description = "Records a provider's payment for purchasing credits.")
 public class Payment {
 
+    /**
+     * The platform's only currency. Payments do not store a currency: every amount is in XAF,
+     * and refunds are only accepted in XAF.
+     */
+    public static final String CURRENCY = "XAF";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Schema(description = "Unique payment identifier.",
@@ -115,6 +121,11 @@ public class Payment {
     @Schema(description = "Rejection reason, or the administrator's note on confirmation.",
             accessMode = Schema.AccessMode.READ_ONLY)
     private String reviewNote;
+
+    @Column(name = "refunded_at")
+    @Schema(description = "When the money was actually returned to the provider (refund completed).",
+            accessMode = Schema.AccessMode.READ_ONLY)
+    private LocalDateTime refundedAt;
 
     /**
      * Creates a pending payment for purchasing credits.
@@ -244,6 +255,7 @@ public class Payment {
         }
 
         this.paymentStatus = PaymentStatus.REFUNDED;
+        this.refundedAt = LocalDateTime.now();
     }
 
 

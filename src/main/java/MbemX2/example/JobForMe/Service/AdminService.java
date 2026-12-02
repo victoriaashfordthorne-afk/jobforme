@@ -65,6 +65,7 @@ public class AdminService {
     private final ProviderProfileRepository providerProfileRepository;
     private final CreditTransactionRepository creditTransactionRepository;
     private final AdminAuditLogRepository adminAuditLogRepository;
+    private final RefundService refundService;
 
     /**
      * Adds or deducts credits from a provider's balance.
@@ -78,8 +79,10 @@ public class AdminService {
         User admin = findUser(adminId);
         validateAdministrator(admin);
 
+        // Provider row lock shared with job applications, payment confirmations and refund
+        // completions, so concurrent balance changes cannot overwrite each other.
         ProviderProfile providerProfile =
-                providerProfileRepository.findById(providerProfileId)
+                providerProfileRepository.findByIdForUpdate(providerProfileId)
                         .orElseThrow(() -> new IllegalArgumentException(
                                 "Provider profile not found."
                         ));
@@ -151,7 +154,13 @@ public class AdminService {
     }
 
     /**
-     * Reviews a refund request.
+     * Reviews a refund request (PATCH /api/admin/refunds/{id}/review).
+     *
+     * <p>The request checks of this route are kept as they were (unknown administrator or refund
+     * request and a missing or unsupported decision are 400). The decision itself, its audit entry
+     * and the notification are made by RefundService, exactly as for /api/refunds/{id}/approve and
+     * /reject. Only the existence of the refund request is checked here, so the first time it is
+     * actually read is under RefundService's row lock.</p>
      */
     public RefundResponseDto reviewRefundRequest(
             Long adminId,
@@ -163,11 +172,11 @@ public class AdminService {
         User admin = findUser(adminId);
         validateAdministrator(admin);
 
-        RefundRequest refundRequest = refundRequestRepository
-                .findById(refundRequestId)
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "Refund request not found."
-                ));
+        if (!refundRequestRepository.existsById(refundRequestId)) {
+            throw new IllegalArgumentException(
+                    "Refund request not found."
+            );
+        }
 
         if (decision == null) {
             throw new IllegalArgumentException(
@@ -176,35 +185,16 @@ public class AdminService {
         }
 
         if (decision == RefundStatus.APPROVED) {
-            refundRequest.approve(adminResponse);
-
-        } else if (decision == RefundStatus.REJECTED) {
-            refundRequest.reject(adminResponse);
-
-        } else {
-            throw new IllegalArgumentException(
-                    "Administrator can only approve or reject refund requests."
-            );
+            return refundService.approveRefund(adminId, refundRequestId, adminResponse, ipAddress);
         }
 
-        RefundRequest savedRequest =
-                refundRequestRepository.save(refundRequest);
+        if (decision == RefundStatus.REJECTED) {
+            return refundService.rejectRefund(adminId, refundRequestId, adminResponse, ipAddress);
+        }
 
-        AdminAuditLog auditLog = AdminAuditLog.create(
-                admin,
-                decision == RefundStatus.APPROVED
-                        ? "APPROVE_REFUND"
-                        : "REJECT_REFUND",
-                "REFUND_REQUEST",
-                refundRequestId,
-                "Administrator reviewed refund request. Decision: "
-                        + decision + ". Response: " + adminResponse,
-                ipAddress
+        throw new IllegalArgumentException(
+                "Administrator can only approve or reject refund requests."
         );
-
-        adminAuditLogRepository.save(auditLog);
-
-        return RefundRequestMapper.toResponseDto(savedRequest);
     }
 
     /**

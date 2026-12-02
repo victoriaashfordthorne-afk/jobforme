@@ -338,6 +338,45 @@ class JobApplicationServiceTest {
                 .save(any(JobApplication.class));
     }
 
+    @Test
+    void applyForJob_shouldRejectANegativeBalanceAfterARefundWithAClearMessage() {
+
+        // Step 4: a completed refund may leave the balance negative.
+        ReflectionTestUtils.setField(providerProfile, "creditsBalance", -3);
+
+        when(jobRepository.findByIdForUpdate(10L))
+                .thenReturn(Optional.of(job));
+
+        when(userRepository.findById(2L))
+                .thenReturn(Optional.of(providerUser));
+
+        when(providerProfileRepository.findByUserForUpdate(providerUser))
+                .thenReturn(Optional.of(providerProfile));
+
+        when(jobApplicationRepository.existsByJobAndProviderProfile(
+                job, providerProfile
+        )).thenReturn(false);
+
+        IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> jobApplicationService.applyForJob(
+                        10L, 2L, new JobApplicationRequestDto("Test")
+                )
+        );
+
+        assertEquals(
+                "Your credit balance is -3 after a completed refund. Buy credits to restore it before applying.",
+                exception.getMessage()
+        );
+        assertEquals(-3, providerProfile.getCreditsBalance());
+
+        verify(creditTransactionRepository, never())
+                .save(any(CreditTransaction.class));
+
+        verify(jobApplicationRepository, never())
+                .save(any(JobApplication.class));
+    }
+
     // ==========================================
     // GET APPLICATIONS BY JOB
     // ==========================================

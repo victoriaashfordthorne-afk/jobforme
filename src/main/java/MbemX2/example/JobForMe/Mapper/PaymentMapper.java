@@ -29,7 +29,8 @@ public class PaymentMapper {
                 payment.getOperatorTransactionId(),
                 payment.getProofSubmittedAt(),
                 payment.getReviewedAt(),
-                payment.getReviewNote()
+                payment.getReviewNote(),
+                payment.getRefundedAt()
         );
     }
 }

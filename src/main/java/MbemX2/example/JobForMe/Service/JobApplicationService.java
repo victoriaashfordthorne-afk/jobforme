@@ -83,6 +83,13 @@ public class JobApplicationService {
                     "You have already applied for this job.");
         }
 
+        // Checked under the provider row lock above.
+        if (providerProfile.hasNegativeBalance()) {
+            throw new IllegalStateException(
+                    "Your credit balance is " + providerProfile.getCreditsBalance()
+                            + " after a completed refund. Buy credits to restore it before applying.");
+        }
+
         if (providerProfile.getCreditsBalance() < APPLICATION_CREDIT_COST) {
             throw new IllegalStateException(
                     "Insufficient credits to apply for this job.");

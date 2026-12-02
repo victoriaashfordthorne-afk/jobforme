@@ -52,7 +52,10 @@ public record PaymentResponseDto(
         LocalDateTime reviewedAt,
 
         @Schema(description = "Rejection reason, or the administrator's note on confirmation.", nullable = true)
-        String reviewNote
+        String reviewNote,
+
+        @Schema(description = "When the money was returned (refund completed). Null unless REFUNDED.", nullable = true)
+        LocalDateTime refundedAt
 
 ) {
 }

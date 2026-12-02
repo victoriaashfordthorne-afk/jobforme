@@ -133,4 +133,92 @@ class OperatorTransactionIdServiceTest {
 
         assertEquals("This transaction ID has already been used.", exception.getMessage());
     }
+
+    // ---------------------------------------------------------------- refund payouts (step 4)
+
+    private static OperatorTransactionIdReservation existing(Payment payment, OperatorTransactionIdSource source) {
+        OperatorTransactionIdReservation reservation = mock(OperatorTransactionIdReservation.class);
+        lenient().when(reservation.getPayment()).thenReturn(payment);
+        lenient().when(reservation.getSource()).thenReturn(source);
+        return reservation;
+    }
+
+    @Test
+    void reserveRefundPayoutStoresANewRefundPayoutReservationForThePaymentMethod() {
+        Payment payment = payment(1L);
+        User admin = mock(User.class);
+
+        when(reservationRepository.findByPaymentMethodAndOperatorTransactionId(
+                PaymentMethod.MTN_MOBILE_MONEY, "PAYOUT-1")).thenReturn(Optional.empty());
+
+        service.reserveRefundPayout(payment, "PAYOUT-1", admin);
+
+        ArgumentCaptor<OperatorTransactionIdReservation> saved =
+                ArgumentCaptor.forClass(OperatorTransactionIdReservation.class);
+        verify(reservationRepository).saveAndFlush(saved.capture());
+        assertEquals(OperatorTransactionIdSource.REFUND_PAYOUT, saved.getValue().getSource());
+        assertEquals(PaymentMethod.MTN_MOBILE_MONEY, saved.getValue().getPaymentMethod());
+        assertSame(admin, saved.getValue().getSubmittedBy());
+    }
+
+    @Test
+    void reserveRefundPayoutAcceptsOnlyItsOwnRefundPayoutOnARepeat() {
+        Payment payment = payment(1L);
+        OperatorTransactionIdReservation own = existing(payment, OperatorTransactionIdSource.REFUND_PAYOUT);
+
+        when(reservationRepository.findByPaymentMethodAndOperatorTransactionId(any(), any()))
+                .thenReturn(Optional.of(own));
+
+        service.reserveRefundPayout(payment, "PAYOUT-1", mock(User.class));
+
+        verify(reservationRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void reserveRefundPayoutRefusesThePaymentsOwnReceiptId() {
+        Payment payment = payment(1L);
+        OperatorTransactionIdReservation receipt = existing(payment, OperatorTransactionIdSource.PROVIDER_SUBMISSION);
+
+        when(reservationRepository.findByPaymentMethodAndOperatorTransactionId(any(), any()))
+                .thenReturn(Optional.of(receipt));
+
+        assertThrows(IllegalStateException.class,
+                () -> service.reserveRefundPayout(payment, "RECEIPT-1", mock(User.class)));
+
+        verify(reservationRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void reserveRefundPayoutRefusesAnAdminCorrectionOfTheSamePayment() {
+        Payment payment = payment(1L);
+        OperatorTransactionIdReservation correction = existing(payment, OperatorTransactionIdSource.ADMIN_CORRECTION);
+
+        when(reservationRepository.findByPaymentMethodAndOperatorTransactionId(any(), any()))
+                .thenReturn(Optional.of(correction));
+
+        assertThrows(IllegalStateException.class,
+                () -> service.reserveRefundPayout(payment, "CORR-1", mock(User.class)));
+    }
+
+    @Test
+    void reserveRefundPayoutRefusesAnIdHeldByAnotherPayment() {
+        OperatorTransactionIdReservation other = existing(payment(2L), OperatorTransactionIdSource.REFUND_PAYOUT);
+
+        when(reservationRepository.findByPaymentMethodAndOperatorTransactionId(any(), any()))
+                .thenReturn(Optional.of(other));
+
+        assertThrows(IllegalStateException.class,
+                () -> service.reserveRefundPayout(payment(1L), "PAYOUT-1", mock(User.class)));
+    }
+
+    @Test
+    void reserveRefundPayoutReportsARaceLostOnTheUniqueConstraintAsAlreadyUsed() {
+        when(reservationRepository.findByPaymentMethodAndOperatorTransactionId(any(), any()))
+                .thenReturn(Optional.empty());
+        when(reservationRepository.saveAndFlush(any()))
+                .thenThrow(new DataIntegrityViolationException("uk_operator_txn_method_id"));
+
+        assertThrows(IllegalStateException.class,
+                () -> service.reserveRefundPayout(payment(1L), "PAYOUT-1", mock(User.class)));
+    }
 }

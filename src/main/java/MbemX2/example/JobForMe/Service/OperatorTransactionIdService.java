@@ -104,4 +104,51 @@ public class OperatorTransactionIdService {
             throw new IllegalStateException(ALREADY_USED_MESSAGE);
         }
     }
+
+    /**
+     * Reserves the operator transaction ID of a refund payout, for the payment's method.
+     *
+     * <p>Stricter than {@link #reserve}: an existing reservation is accepted only when it is the
+     * REFUND_PAYOUT reservation of this same payment (a repeated completion). Any other existing
+     * reservation, including this payment's own receipt ID or an administrator correction, is
+     * refused with 409. Once reserved, the ID can never be accepted as proof for a payment.</p>
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void reserveRefundPayout(
+            Payment payment,
+            String normalisedOperatorTransactionId,
+            User administrator) {
+
+        Optional<OperatorTransactionIdReservation> existing =
+                reservationRepository.findByPaymentMethodAndOperatorTransactionId(
+                        payment.getPaymentMethod(),
+                        normalisedOperatorTransactionId
+                );
+
+        if (existing.isPresent()) {
+
+            boolean sameRefundPayout =
+                    existing.get().getSource() == OperatorTransactionIdSource.REFUND_PAYOUT
+                            && existing.get().getPayment().getId().equals(payment.getId());
+
+            if (sameRefundPayout) {
+                return;
+            }
+
+            throw new IllegalStateException(ALREADY_USED_MESSAGE);
+        }
+
+        try {
+            reservationRepository.saveAndFlush(
+                    OperatorTransactionIdReservation.create(
+                            payment,
+                            normalisedOperatorTransactionId,
+                            OperatorTransactionIdSource.REFUND_PAYOUT,
+                            administrator
+                    )
+            );
+        } catch (DataIntegrityViolationException exception) {
+            throw new IllegalStateException(ALREADY_USED_MESSAGE);
+        }
+    }
 }
