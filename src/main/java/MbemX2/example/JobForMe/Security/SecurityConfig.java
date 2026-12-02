@@ -5,6 +5,7 @@ import MbemX2.example.JobForMe.Config.ManualPaymentProperties;
 
 import lombok.RequiredArgsConstructor;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,88 +18,136 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+import java.util.List;
+
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
-@EnableConfigurationProperties({JwtProperties.class, ManualPaymentProperties.class})
+@EnableConfigurationProperties({
+  JwtProperties.class,
+  ManualPaymentProperties.class
+})
 @RequiredArgsConstructor
 public class SecurityConfig {
 
-    private final JwtAuthenticationFilter jwtAuthenticationFilter;
+  private final JwtAuthenticationFilter jwtAuthenticationFilter;
 
-    private final CustomOAuth2UserService customOAuth2UserService;
+  private final CustomOAuth2UserService customOAuth2UserService;
 
-    private final OAuth2AuthenticationSuccessHandler
-            oauth2AuthenticationSuccessHandler;
+  private final OAuth2AuthenticationSuccessHandler oauth2AuthenticationSuccessHandler;
 
-    private final OAuth2AuthenticationFailureHandler
-            oauth2AuthenticationFailureHandler;
+  private final OAuth2AuthenticationFailureHandler oauth2AuthenticationFailureHandler;
 
-    private final RestAuthenticationEntryPoint
-            restAuthenticationEntryPoint;
+  private final RestAuthenticationEntryPoint restAuthenticationEntryPoint;
 
-    private final RestAccessDeniedHandler
-            restAccessDeniedHandler;
+  private final RestAccessDeniedHandler restAccessDeniedHandler;
 
-    @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http)
-            throws Exception {
+  @Bean
+  public CorsConfigurationSource corsConfigurationSource(
+    @Value("${app.cors.allowed-origins:http://localhost:4200}")
+    List<String> allowedOrigins) {
 
-        http
-                .csrf(AbstractHttpConfigurer::disable)
+    CorsConfiguration configuration = new CorsConfiguration();
 
-                .formLogin(AbstractHttpConfigurer::disable)
-                .httpBasic(AbstractHttpConfigurer::disable)
-                .logout(AbstractHttpConfigurer::disable)
+    configuration.setAllowedOrigins(allowedOrigins);
 
-                .sessionManagement(session ->
-                        session.sessionCreationPolicy(
-                                SessionCreationPolicy.IF_REQUIRED
-                        )
-                )
+    configuration.setAllowedMethods(List.of(
+      "GET",
+      "POST",
+      "PUT",
+      "PATCH",
+      "DELETE",
+      "OPTIONS"
+    ));
 
-                .exceptionHandling(exception -> exception
-                        .authenticationEntryPoint(
-                                restAuthenticationEntryPoint
-                        )
-                        .accessDeniedHandler(
-                                restAccessDeniedHandler
-                        )
-                )
+    configuration.setAllowedHeaders(List.of(
+      "Authorization",
+      "Content-Type",
+      "Accept",
+      "Origin",
+      "X-Requested-With"
+    ));
 
-                .oauth2Login(oauth2 -> oauth2
-                        .userInfoEndpoint(userInfo ->
-                                userInfo.userService(customOAuth2UserService)
-                        )
-                        .successHandler(oauth2AuthenticationSuccessHandler)
-                        .failureHandler(oauth2AuthenticationFailureHandler)
-                )
+    configuration.setExposedHeaders(List.of(
+      "Authorization"
+    ));
 
-                .authorizeHttpRequests(auth -> auth
+    configuration.setAllowCredentials(true);
 
-                        .requestMatchers("/api/auth/**").permitAll()
+    configuration.setMaxAge(3600L);
 
-                        .requestMatchers(
-                                "/oauth2/**",
-                                "/login/oauth2/**"
-                        ).permitAll()
+    UrlBasedCorsConfigurationSource source =
+      new UrlBasedCorsConfigurationSource();
 
-                        .requestMatchers(
-                                "/swagger-ui/**",
-                                "/swagger-ui.html",
-                                "/v3/api-docs/**"
-                        ).permitAll()
+    source.registerCorsConfiguration("/**", configuration);
 
-                        .requestMatchers("/actuator/health").permitAll()
+    return source;
+  }
 
-                        .anyRequest().authenticated()
-                )
+  @Bean
+  public SecurityFilterChain securityFilterChain(
+    HttpSecurity http,
+    CorsConfigurationSource corsConfigurationSource) throws Exception {
 
-                .addFilterBefore(
-                        jwtAuthenticationFilter,
-                        UsernamePasswordAuthenticationFilter.class
-                );
+    http
+      .cors(cors ->
+        cors.configurationSource(corsConfigurationSource)
+      )
 
-        return http.build();
-    }
+      .csrf(AbstractHttpConfigurer::disable)
+
+      .formLogin(AbstractHttpConfigurer::disable)
+      .httpBasic(AbstractHttpConfigurer::disable)
+      .logout(AbstractHttpConfigurer::disable)
+
+      .sessionManagement(session ->
+        session.sessionCreationPolicy(
+          SessionCreationPolicy.IF_REQUIRED
+        )
+      )
+
+      .exceptionHandling(exception -> exception
+        .authenticationEntryPoint(restAuthenticationEntryPoint)
+        .accessDeniedHandler(restAccessDeniedHandler)
+      )
+
+      .oauth2Login(oauth2 -> oauth2
+        .userInfoEndpoint(userInfo ->
+          userInfo.userService(customOAuth2UserService)
+        )
+        .successHandler(oauth2AuthenticationSuccessHandler)
+        .failureHandler(oauth2AuthenticationFailureHandler)
+      )
+
+      .authorizeHttpRequests(auth -> auth
+
+        .requestMatchers("/api/auth/**").permitAll()
+
+        .requestMatchers(
+          "/oauth2/**",
+          "/login/oauth2/**"
+        ).permitAll()
+
+        .requestMatchers(
+          "/swagger-ui/**",
+          "/swagger-ui.html",
+          "/v3/api-docs/**"
+        ).permitAll()
+
+        .requestMatchers("/actuator/health").permitAll()
+
+        .anyRequest().authenticated()
+      )
+
+      .addFilterBefore(
+        jwtAuthenticationFilter,
+        UsernamePasswordAuthenticationFilter.class
+      );
+
+    return http.build();
+  }
 }
