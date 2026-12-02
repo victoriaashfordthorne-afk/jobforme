@@ -240,4 +240,13 @@ public class User {
     public void revokeServiceProviderRole() {
         this.roles.remove(RoleName.SERVICE_PROVIDER);
     }
+
+    /** Used only by the start-up administrator bootstrap (see AdminBootstrapService). */
+    public void grantAdministratorRole() {
+        this.roles.add(RoleName.ADMIN);
+    }
+
+    public boolean isAdministrator() {
+        return roles.contains(RoleName.ADMIN);
+    }
 }

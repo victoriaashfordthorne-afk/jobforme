@@ -26,6 +26,15 @@ app:
     secret: ${JWT_SECRET}
     expiration-ms: ${JWT_EXPIRATION_MS:1800000}
 
+  # First administrator, created or promoted at start-up. Empty by default: nothing happens
+  # until ADMIN_EMAIL is set. See AdminBootstrapService.
+  admin:
+    bootstrap:
+      email: ${ADMIN_EMAIL:}
+      password: ${ADMIN_PASSWORD:}
+      phone-number: ${ADMIN_PHONE_NUMBER:}
+      full-name: ${ADMIN_FULL_NAME:}
+
   # Official Mobile Money payment details for manual payments. Intentionally EMPTY: the real
   # values come from Mbemnova and are supplied through these environment variables. While a
   # method's account name or number is empty, that method is unavailable (HTTP 503).
