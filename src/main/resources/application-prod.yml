@@ -14,8 +14,8 @@ server:
 
 spring:
   datasource:
-    url: ${DB_URL}
-    username: ${DB_USERNAME}
+    url: jdbc:postgresql://aws-0-eu-west-1.pooler.supabase.com:6543/postgres?user=postgres.ntyksqywvbbxxgasalhc&password=Sidolin%40199
+    username: postgres.ntyksqywvbbxxgasalhc
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
 
@@ -30,9 +30,9 @@ spring:
 # The API documentation is not public in production.
 springdoc:
   api-docs:
-    enabled: false
+    enabled: true
   swagger-ui:
-    enabled: false
+    enabled: true
 
 # Render health check: GET /actuator/health (public, no details).
 management:
