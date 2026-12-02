@@ -1,30 +1,37 @@
 
 package MbemX2.example.JobForMe.Security;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.web.authentication.AuthenticationFailureHandler;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.util.Map;
 
+/**
+ * Sends the browser back to the Angular app when Google sign-in did not succeed:
+ * {@code error=cancelled} when the user closed or refused the Google consent screen,
+ * {@code error=failed} otherwise (the details are only logged).
+ */
+@Slf4j
 @Component
-@RequiredArgsConstructor
 public class OAuth2AuthenticationFailureHandler
         implements AuthenticationFailureHandler {
 
-    private final ObjectMapper objectMapper;
+    private final String frontendUrl;
+
+    public OAuth2AuthenticationFailureHandler(
+            @Value("${app.frontend-url:http://localhost:4200}") String frontendUrl) {
+        this.frontendUrl = frontendUrl;
+    }
 
     @Override
     public void onAuthenticationFailure(
@@ -35,20 +42,15 @@ public class OAuth2AuthenticationFailureHandler
 
         SecurityContextHolder.clearContext();
 
-        response.setStatus(HttpStatus.UNAUTHORIZED.value());
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.setCharacterEncoding("UTF-8");
+        boolean cancelled = exception instanceof OAuth2AuthenticationException oauth2
+                && "access_denied".equals(oauth2.getError().getErrorCode());
+
+        if (!cancelled) {
+            log.warn("Google sign-in failed: {}", exception.getMessage());
+        }
+
         response.setHeader("Cache-Control", "no-store");
-
-        Map<String, String> errorResponse = Map.of(
-                "status", "GOOGLE_AUTHENTICATION_FAILED",
-                "message",
-                "Google authentication failed. Please try again."
-        );
-
-        objectMapper.writeValue(
-                response.getWriter(),
-                errorResponse
-        );
+        response.sendRedirect(OAuth2AuthenticationSuccessHandler.callbackUrl(
+                frontendUrl, cancelled ? "error=cancelled" : "error=failed"));
     }
 }

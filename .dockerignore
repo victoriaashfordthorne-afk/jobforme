@@ -1,0 +1,14 @@
+# Only the Maven project goes into the Docker build context.
+target/
+frontend/
+.git/
+.idea/
+.vscode/
+*.iml
+*.log
+.env
+.env.*
+db/
+HELP.md
+Dockerfile
+.dockerignore

@@ -3,6 +3,8 @@ package MbemX2.example.JobForMe.Service;
 
 import MbemX2.example.JobForMe.Entity.User;
 import MbemX2.example.JobForMe.Repository.UserRepository;
+import MbemX2.example.JobForMe.Service.GoogleAccountService.Outcome;
+import MbemX2.example.JobForMe.exception.OperationForbiddenException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,16 +13,25 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
+
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
+/** Google identities are never linked to an existing account on email alone. */
 @ExtendWith(MockitoExtension.class)
 class GoogleAccountServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private PasswordEncoder passwordEncoder;
 
     private GoogleAccountService googleAccountService;
 
@@ -29,175 +40,134 @@ class GoogleAccountServiceTest {
 
     @BeforeEach
     void setUp() {
-        googleAccountService = new GoogleAccountService(userRepository);
+        googleAccountService = new GoogleAccountService(userRepository, passwordEncoder);
     }
 
-    // INPUT VALIDATION TESTS
+    private static User account(String email) {
+        User user = User.createCustomer("John Mbarga", "+237690123456", email);
+        ReflectionTestUtils.setField(user, "id", 11L);
+        user.updatePasswordHash("hash");
+        return user;
+    }
+
+    // INPUT VALIDATION
 
     @Test
-    void findOrLinkExistingAccount_shouldRejectNullGoogleSubject() {
-
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> googleAccountService.findOrLinkExistingAccount(
-                        null,
-                        EMAIL
-                )
-        );
-
+    void resolve_shouldRejectMissingGoogleSubjectOrEmail() {
+        assertThrows(IllegalArgumentException.class, () -> googleAccountService.resolve(null, EMAIL));
+        assertThrows(IllegalArgumentException.class, () -> googleAccountService.resolve("   ", EMAIL));
+        assertThrows(IllegalArgumentException.class, () -> googleAccountService.resolve(GOOGLE_SUBJECT, null));
+        assertThrows(IllegalArgumentException.class, () -> googleAccountService.resolve(GOOGLE_SUBJECT, "   "));
         verifyNoInteractions(userRepository);
     }
 
-    @Test
-    void findOrLinkExistingAccount_shouldRejectBlankGoogleSubject() {
-
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> googleAccountService.findOrLinkExistingAccount(
-                        "   ",
-                        EMAIL
-                )
-        );
-
-        verifyNoInteractions(userRepository);
-    }
+    // RESOLUTION (read-only)
 
     @Test
-    void findOrLinkExistingAccount_shouldRejectNullEmail() {
+    void resolve_shouldSignInAnAlreadyLinkedGoogleAccount() {
+        User existingUser = account(EMAIL);
+        when(userRepository.findByGoogleSubject(GOOGLE_SUBJECT)).thenReturn(Optional.of(existingUser));
 
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> googleAccountService.findOrLinkExistingAccount(
-                        GOOGLE_SUBJECT,
-                        null
-                )
-        );
+        GoogleAccountService.Resolution result = googleAccountService.resolve(GOOGLE_SUBJECT, EMAIL);
 
-        verifyNoInteractions(userRepository);
-    }
-
-    @Test
-    void findOrLinkExistingAccount_shouldRejectBlankEmail() {
-
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> googleAccountService.findOrLinkExistingAccount(
-                        GOOGLE_SUBJECT,
-                        "   "
-                )
-        );
-
-        verifyNoInteractions(userRepository);
-    }
-
-    // EXISTING GOOGLE ACCOUNT TESTS
-
-    @Test
-    void findOrLinkExistingAccount_shouldReturnAlreadyLinkedGoogleAccount() {
-
-        User existingUser = mock(User.class);
-
-        when(userRepository.findByGoogleSubject(GOOGLE_SUBJECT))
-                .thenReturn(Optional.of(existingUser));
-
-        User result = googleAccountService.findOrLinkExistingAccount(
-                GOOGLE_SUBJECT,
-                EMAIL
-        );
-
-        assertNotNull(result);
-        assertSame(existingUser, result);
-
-        verify(userRepository).findByGoogleSubject(GOOGLE_SUBJECT);
+        assertEquals(Outcome.LINKED_ACCOUNT, result.outcome());
+        assertSame(existingUser, result.user());
         verify(userRepository, never()).findByEmailIgnoreCase(anyString());
         verify(userRepository, never()).save(any(User.class));
     }
 
-    // EXISTING EMAIL ACCOUNT TESTS
+    @Test
+    void resolve_shouldNeverLinkAnExistingAccountOnEmailAlone() {
+        User existingUser = account(EMAIL);
+        when(userRepository.findByGoogleSubject(GOOGLE_SUBJECT)).thenReturn(Optional.empty());
+        when(userRepository.findByEmailIgnoreCase(EMAIL)).thenReturn(Optional.of(existingUser));
+
+        GoogleAccountService.Resolution result = googleAccountService.resolve(GOOGLE_SUBJECT, EMAIL);
+
+        assertEquals(Outcome.LINK_REQUIRED, result.outcome());
+        assertNull(existingUser.getGoogleSubject(), "the account must not be linked yet");
+        verify(userRepository, never()).save(any(User.class));
+    }
 
     @Test
-    void findOrLinkExistingAccount_shouldLinkGoogleToExistingEmailAccount() {
+    void resolve_shouldTreatAnUnknownEmailAsANewUser() {
+        when(userRepository.findByGoogleSubject(GOOGLE_SUBJECT)).thenReturn(Optional.empty());
+        when(userRepository.findByEmailIgnoreCase(EMAIL)).thenReturn(Optional.empty());
 
-        User existingUser = mock(User.class);
+        GoogleAccountService.Resolution result = googleAccountService.resolve(GOOGLE_SUBJECT, EMAIL);
 
-        when(userRepository.findByGoogleSubject(GOOGLE_SUBJECT))
-                .thenReturn(Optional.empty());
+        assertEquals(Outcome.NEW_USER, result.outcome());
+        assertNull(result.user());
+        verify(userRepository, never()).save(any(User.class));
+    }
 
-        when(userRepository.findByEmailIgnoreCase(EMAIL))
-                .thenReturn(Optional.of(existingUser));
+    // LINKING AFTER PROOF OF OWNERSHIP
 
-        when(userRepository.save(existingUser))
-                .thenReturn(existingUser);
+    @Test
+    void link_shouldLinkOnlyWithTheAccountsCorrectPassword() {
+        User existingUser = account(EMAIL);
+        when(userRepository.findById(11L)).thenReturn(Optional.of(existingUser));
+        when(passwordEncoder.matches("right", "hash")).thenReturn(true);
+        when(userRepository.save(existingUser)).thenReturn(existingUser);
 
-        User result = googleAccountService.findOrLinkExistingAccount(
-                GOOGLE_SUBJECT,
-                EMAIL
-        );
+        googleAccountService.linkAfterPasswordCheck(11L, GOOGLE_SUBJECT, "USER@example.com", "right");
 
-        assertNotNull(result);
-        assertSame(existingUser, result);
-
-        verify(userRepository).findByGoogleSubject(GOOGLE_SUBJECT);
-        verify(userRepository).findByEmailIgnoreCase(EMAIL);
-        verify(existingUser).linkGoogleAccount(GOOGLE_SUBJECT);
+        assertEquals(GOOGLE_SUBJECT, existingUser.getGoogleSubject());
         verify(userRepository).save(existingUser);
     }
 
-    // NEW GOOGLE ACCOUNT TESTS
-
     @Test
-    void findOrLinkExistingAccount_shouldReturnNullWhenNoExistingAccountExists() {
+    void link_shouldRefuseAWrongPasswordWithoutLinking() {
+        User existingUser = account(EMAIL);
+        when(userRepository.findById(11L)).thenReturn(Optional.of(existingUser));
+        when(passwordEncoder.matches("wrong", "hash")).thenReturn(false);
 
-        when(userRepository.findByGoogleSubject(GOOGLE_SUBJECT))
-                .thenReturn(Optional.empty());
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+                () -> googleAccountService.linkAfterPasswordCheck(11L, GOOGLE_SUBJECT, EMAIL, "wrong"));
 
-        when(userRepository.findByEmailIgnoreCase(EMAIL))
-                .thenReturn(Optional.empty());
-
-        User result = googleAccountService.findOrLinkExistingAccount(
-                GOOGLE_SUBJECT,
-                EMAIL
-        );
-
-        assertNull(result);
-
-        verify(userRepository).findByGoogleSubject(GOOGLE_SUBJECT);
-        verify(userRepository).findByEmailIgnoreCase(EMAIL);
+        assertEquals("Incorrect password.", error.getMessage());
+        assertNull(existingUser.getGoogleSubject());
         verify(userRepository, never()).save(any(User.class));
     }
 
-    // GOOGLE ACCOUNT LINKING SECURITY TESTS
+    @Test
+    void link_shouldRefuseAnAccountWhoseEmailChangedMeanwhile() {
+        User existingUser = account("other@example.com");
+        when(userRepository.findById(11L)).thenReturn(Optional.of(existingUser));
+
+        assertThrows(IllegalStateException.class,
+                () -> googleAccountService.linkAfterPasswordCheck(11L, GOOGLE_SUBJECT, EMAIL, "right"));
+        verifyNoInteractions(passwordEncoder);
+        verify(userRepository, never()).save(any(User.class));
+    }
 
     @Test
-    void findOrLinkExistingAccount_shouldRejectDifferentGoogleIdentity() {
-
-        User existingUser = User.createCustomer(
-                "John Mbarga",
-                "+237690123456",
-                EMAIL
-        );
-
+    void link_shouldRefuseAnAccountAlreadyLinkedToAnotherGoogleIdentity() {
+        User existingUser = account(EMAIL);
         existingUser.linkGoogleAccount("another-google-subject");
+        when(userRepository.findById(11L)).thenReturn(Optional.of(existingUser));
 
-        when(userRepository.findByGoogleSubject(GOOGLE_SUBJECT))
-                .thenReturn(Optional.empty());
+        assertThrows(IllegalStateException.class,
+                () -> googleAccountService.linkAfterPasswordCheck(11L, GOOGLE_SUBJECT, EMAIL, "right"));
 
-        when(userRepository.findByEmailIgnoreCase(EMAIL))
-                .thenReturn(Optional.of(existingUser));
+        assertEquals("another-google-subject", existingUser.getGoogleSubject());
+        verify(userRepository, never()).save(any(User.class));
+    }
 
-        assertThrows(
-                IllegalStateException.class,
-                () -> googleAccountService.findOrLinkExistingAccount(
-                        GOOGLE_SUBJECT,
-                        EMAIL
-                )
-        );
+    @Test
+    void link_shouldRefuseSuspendedAccountsAndAccountsWithoutPassword() {
+        User suspended = account(EMAIL);
+        suspended.suspendAccount();
+        when(userRepository.findById(11L)).thenReturn(Optional.of(suspended));
+        assertThrows(OperationForbiddenException.class,
+                () -> googleAccountService.linkAfterPasswordCheck(11L, GOOGLE_SUBJECT, EMAIL, "right"));
 
-        assertEquals(
-                "another-google-subject",
-                existingUser.getGoogleSubject()
-        );
+        User noPassword = User.createCustomer("No Password", "+237690123457", EMAIL);
+        when(userRepository.findById(12L)).thenReturn(Optional.of(noPassword));
+        assertThrows(IllegalStateException.class,
+                () -> googleAccountService.linkAfterPasswordCheck(12L, GOOGLE_SUBJECT, EMAIL, "anything"));
 
         verify(userRepository, never()).save(any(User.class));
+        verifyNoInteractions(passwordEncoder);
     }
 }

@@ -11,12 +11,14 @@ import MbemX2.example.JobForMe.Repository.UserRepository;
 
 import MbemX2.example.JobForMe.Security.JwtProperties;
 import MbemX2.example.JobForMe.Security.JwtService;
+import MbemX2.example.JobForMe.Security.OAuth2AuthenticationSuccessHandler;
 
 import MbemX2.example.JobForMe.enums.AccountStatus;
 import MbemX2.example.JobForMe.enums.OtpPurpose;
 import MbemX2.example.JobForMe.enums.RoleName;
 
 import MbemX2.example.JobForMe.exception.OperationForbiddenException;
+import MbemX2.example.JobForMe.exception.TooManyRequestsException;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -39,7 +41,11 @@ public class AuthenticationService {
     private static final String GOOGLE_EMAIL = "PENDING_GOOGLE_EMAIL";
     private static final String GOOGLE_NAME = "PENDING_GOOGLE_NAME";
     private static final String GOOGLE_PHOTO = "PENDING_GOOGLE_PHOTO";
+    private static final String GOOGLE_LINK_USER_ID = OAuth2AuthenticationSuccessHandler.GOOGLE_LINK_USER_ID;
+    private static final String GOOGLE_LINK_ATTEMPTS = OAuth2AuthenticationSuccessHandler.GOOGLE_LINK_ATTEMPTS;
+    static final int MAX_GOOGLE_LINK_ATTEMPTS = 5;
 
+    private final GoogleAccountService googleAccountService;
     private final OtpVerificationService otpVerificationService;
     private final UserRepository userRepository;
     private final UserService userService;
@@ -204,6 +210,65 @@ public class AuthenticationService {
         session.removeAttribute(GOOGLE_PHOTO);
 
         return authenticationResponse;
+    }
+
+    /**
+     * Links a Google identity to the existing account that uses the same email, after the user
+     * proved they own that account by entering its JobForMe password (status=link_required).
+     * At most {@value #MAX_GOOGLE_LINK_ATTEMPTS} wrong passwords per Google sign-in; then the
+     * pending sign-in is discarded and the user must start again with Google.
+     */
+    public AuthenticationResponseDto linkGoogleAccount(HttpServletRequest request, String password) {
+
+        HttpSession session = request.getSession(false);
+
+        String googleSubject;
+        String email;
+        Long userId;
+        Integer attempts;
+        try {
+            googleSubject = session == null ? null : (String) session.getAttribute(GOOGLE_SUBJECT);
+            email = session == null ? null : (String) session.getAttribute(GOOGLE_EMAIL);
+            userId = session == null ? null : (Long) session.getAttribute(GOOGLE_LINK_USER_ID);
+            attempts = session == null ? null : (Integer) session.getAttribute(GOOGLE_LINK_ATTEMPTS);
+        } catch (IllegalStateException invalidatedSession) {
+            googleSubject = null;
+            email = null;
+            userId = null;
+            attempts = null;
+        }
+
+        if (session == null || googleSubject == null || email == null || userId == null) {
+            throw new IllegalStateException(
+                    "Your Google sign-in has expired. Please sign in with Google again.");
+        }
+
+        int used = attempts == null ? 0 : attempts;
+
+        if (used >= MAX_GOOGLE_LINK_ATTEMPTS) {
+            session.invalidate();
+            throw new TooManyRequestsException(
+                    "Too many incorrect passwords. Please sign in with Google again.");
+        }
+
+        User user;
+        try {
+            user = googleAccountService.linkAfterPasswordCheck(userId, googleSubject, email, password);
+        } catch (IllegalArgumentException wrongPassword) {
+            session.setAttribute(GOOGLE_LINK_ATTEMPTS, used + 1);
+            if (used + 1 >= MAX_GOOGLE_LINK_ATTEMPTS) {
+                session.invalidate();
+            }
+            throw wrongPassword;
+        } catch (RuntimeException notLinkable) {
+            session.invalidate();
+            throw notLinkable;
+        }
+
+        // The pending Google sign-in is finished: the app uses the JWT from now on.
+        session.invalidate();
+
+        return createAuthenticationResponse(userService.getUserById(user.getId()));
     }
 
     /**

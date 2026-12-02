@@ -4,6 +4,9 @@ package MbemX2.example.JobForMe.Controller;
 import MbemX2.example.JobForMe.Dto.Auth.LoginRequestDto;
 import MbemX2.example.JobForMe.Dto.Auth.RegistrationRequestDto;
 import MbemX2.example.JobForMe.Dto.Auth.AuthenticationResponseDto;
+import MbemX2.example.JobForMe.Dto.Auth.GoogleCodeExchangeRequestDto;
+import MbemX2.example.JobForMe.Dto.Auth.GoogleLinkRequestDto;
+import MbemX2.example.JobForMe.Security.GoogleLoginCodeStore;
 
 import MbemX2.example.JobForMe.Dto.OTP.OtpRequestDto;
 import MbemX2.example.JobForMe.Dto.OTP.OtpSendResponseDto;
@@ -38,6 +41,7 @@ public class AuthController {
 
     private final AuthenticationService authenticationService;
     private final OtpVerificationService otpVerificationService;
+    private final GoogleLoginCodeStore googleLoginCodeStore;
 
     /**
      * Sends an OTP for new account registration.
@@ -129,6 +133,58 @@ public class AuthController {
                 );
 
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Exchanges the one-time code from a Google sign-in for the normal JobForMe JWT.
+     */
+    @PostMapping("/google/exchange")
+    @Operation(
+            summary = "Finish a Google sign-in",
+            description = "After Google sign-in, the browser is redirected to the web app with a one-time code. "
+                    + "The app exchanges it here for the account's JWT. Each code works once, within 60 seconds."
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Signed in."),
+            @ApiResponse(responseCode = "400", description = "Missing, unknown, used or expired code.")
+    })
+    public ResponseEntity<AuthenticationResponseDto> exchangeGoogleCode(
+            @Valid @RequestBody GoogleCodeExchangeRequestDto request
+    ) {
+
+        return googleLoginCodeStore.redeem(request.code())
+                .map(ResponseEntity::ok)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "This Google sign-in has expired. Please sign in with Google again."
+                ));
+    }
+
+    /**
+     * Links Google to the existing account that uses the same email, once its owner has entered
+     * the account's password. Never linked on email alone.
+     */
+    @PostMapping("/google/link")
+    @Operation(
+            summary = "Link Google to an existing account",
+            description = "Used after a Google sign-in when an unlinked JobForMe account already uses the same email "
+                    + "(redirect status=link_required). The user proves ownership with that account's password. "
+                    + "Requires the Google sign-in session cookie. At most 5 wrong passwords per Google sign-in."
+    )
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "200", description = "Google linked; signed in."),
+            @ApiResponse(responseCode = "400", description = "Incorrect password."),
+            @ApiResponse(responseCode = "403", description = "The account is suspended."),
+            @ApiResponse(responseCode = "409", description = "No pending Google sign-in, or the account cannot be linked."),
+            @ApiResponse(responseCode = "429", description = "Too many incorrect passwords.")
+    })
+    public ResponseEntity<AuthenticationResponseDto> linkGoogleAccount(
+            @Valid @RequestBody GoogleLinkRequestDto request,
+            HttpServletRequest httpServletRequest
+    ) {
+
+        return ResponseEntity.ok(
+                authenticationService.linkGoogleAccount(httpServletRequest, request.password())
+        );
     }
 
     /**

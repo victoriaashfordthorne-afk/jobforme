@@ -39,18 +39,45 @@ class AdminBootstrapServiceTest {
     }
 
     @Test
-    void promotesAnExistingAccountWithoutTouchingItsPassword() {
+    void promotesAnExistingAccountOnlyWhenItsVerifiedPhoneAlsoMatches() {
         User user = User.createCustomer("Jane", "+237690000001", "jane@example.com");
         user.updatePasswordHash("existing-hash");
         when(userRepository.findByEmailIgnoreCase("jane@example.com")).thenReturn(Optional.of(user));
 
-        assertEquals(Outcome.PROMOTED, service(" jane@example.com ", "ignored-pass", null, null).bootstrap());
+        assertEquals(Outcome.PROMOTED, service(" jane@example.com ", "ignored-pass", "+237 690 000 001", null).bootstrap());
 
         assertTrue(user.getRoles().contains(RoleName.ADMIN));
         assertTrue(user.getRoles().contains(RoleName.CUSTOMER));
         assertEquals("existing-hash", user.getPasswordHash());
         verify(userRepository).save(user);
         verifyNoInteractions(passwordEncoder);
+    }
+
+    @Test
+    void neverPromotesAnAccountThatOnlySharesTheEmail() {
+        // Someone registered first with the administrator's (unverified) email and their own phone.
+        User squatter = User.createCustomer("Squatter", "+237699999999", "admin@example.com");
+        when(userRepository.findByEmailIgnoreCase("admin@example.com")).thenReturn(Optional.of(squatter));
+
+        assertEquals(Outcome.INVALID_SETTINGS,
+                service("admin@example.com", "S3cure-pass", "+237690000009", null).bootstrap());
+        assertEquals(Outcome.INVALID_SETTINGS,
+                service("admin@example.com", "S3cure-pass", null, null).bootstrap());
+
+        assertFalse(squatter.getRoles().contains(RoleName.ADMIN));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void neverPromotesASuspendedAccount() {
+        User suspended = User.createCustomer("Jane", "+237690000001", "jane@example.com");
+        suspended.suspendAccount();
+        when(userRepository.findByEmailIgnoreCase("jane@example.com")).thenReturn(Optional.of(suspended));
+
+        assertEquals(Outcome.INVALID_SETTINGS,
+                service("jane@example.com", null, "+237690000001", null).bootstrap());
+        assertFalse(suspended.getRoles().contains(RoleName.ADMIN));
+        verify(userRepository, never()).save(any());
     }
 
     @Test

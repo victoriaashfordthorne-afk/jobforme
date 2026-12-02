@@ -176,8 +176,8 @@ does not exist). Running again changes nothing; an existing account keeps its pa
 | Variable | Needed |
 |---|---|
 | `ADMIN_EMAIL` | always |
+| `ADMIN_PHONE_NUMBER` | always, international format (`+2376…`). For an existing account it must be that account's verified phone number: email addresses are not verified, so the email alone never promotes an account. |
 | `ADMIN_PASSWORD` | only to create a new account (8 to 72 characters) |
-| `ADMIN_PHONE_NUMBER` | only to create a new account, international format (`+2376…`) |
 | `ADMIN_FULL_NAME` | optional (default "Administrator") |
 
 Remove `ADMIN_PASSWORD` from the environment once the account exists.
@@ -190,9 +190,14 @@ code returns **503** and nothing is stored; the application logs an error at sta
 a false "OTP sent"). Adding a real provider means one new `SmsService` implementation and its
 credentials in environment variables (never in `application.yml`).
 
-## Frontend changes required later (not done in step 4)
+## Frontend integration (done on 2 December 2026)
 
-The Angular frontend was deliberately left unchanged. To integrate step 4:
+Items 1 to 6 below are now implemented in the Angular app (provider credits page, admin payments,
+refunds and jobs pages). Translating notifications from `messageKey` is still optional: the app
+shows the French `message`. Deployment: see `RENDER_DEPLOYMENT.md`; a new database is initialised
+with `db/schema/jobforme_initial_schema_postgresql.sql`.
+
+Original list:
 
 1. Refund decision dialog: require a reason for **approval** as well as rejection
    (`frontend/src/app/features/admin/admin-pages.ts`, around lines 638–640). Approving without a

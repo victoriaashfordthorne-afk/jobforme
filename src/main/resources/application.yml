@@ -1,4 +1,8 @@
 
+# Render (and most hosts) give the port in PORT; 8080 locally.
+server:
+  port: ${PORT:8080}
+
 spring:
   application:
     name: JobForMe
@@ -16,6 +20,10 @@ spring:
           google:
             client-id: ${GOOGLE_CLIENT_ID}
             client-secret: ${GOOGLE_CLIENT_SECRET}
+            # Must match an "Authorized redirect URI" in Google Cloud. Default: the address the
+            # browser used ({baseUrl}), e.g. http://localhost:4200 through the dev proxy.
+            # On Render set GOOGLE_REDIRECT_URI=https://<frontend>/login/oauth2/code/google
+            redirect-uri: ${GOOGLE_REDIRECT_URI:{baseUrl}/login/oauth2/code/{registrationId}}
             scope:
               - openid
               - profile
@@ -25,6 +33,9 @@ app:
   jwt:
     secret: ${JWT_SECRET}
     expiration-ms: ${JWT_EXPIRATION_MS:1800000}
+
+  # Address of the Angular app; Google sign-in sends the browser back to <frontend-url>/auth/google/callback.
+  frontend-url: ${FRONTEND_URL:http://localhost:4200}
 
   # First administrator, created or promoted at start-up. Empty by default: nothing happens
   # until ADMIN_EMAIL is set. See AdminBootstrapService.

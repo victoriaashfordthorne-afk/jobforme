@@ -1,4 +1,17 @@
 
+# Behind Render's proxy: trust X-Forwarded-* so redirects and URLs use https and the public host.
+# The session cookie only carries a pending Google sign-in (the API itself uses the JWT): HTTPS
+# only, not readable by JavaScript, and SameSite=Lax so it survives Google's top-level redirect back.
+server:
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      timeout: 15m
+      cookie:
+        secure: true
+        http-only: true
+        same-site: lax
+
 spring:
   datasource:
     url: ${DB_URL}
@@ -13,6 +26,19 @@ spring:
     properties:
       hibernate:
         format_sql: false
+
+# The API documentation is not public in production.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+# Render health check: GET /actuator/health (public, no details).
+management:
+  endpoint:
+    health:
+      show-details: never
 
 app:
   jwt:

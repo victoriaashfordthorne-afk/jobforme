@@ -3,6 +3,7 @@ package MbemX2.example.JobForMe.Service;
 import MbemX2.example.JobForMe.Config.AdminBootstrapProperties;
 import MbemX2.example.JobForMe.Entity.User;
 import MbemX2.example.JobForMe.Repository.UserRepository;
+import MbemX2.example.JobForMe.enums.AccountStatus;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -17,9 +18,12 @@ import java.util.regex.Pattern;
 /**
  * Gives the platform its first administrator, because no endpoint can grant the ADMIN role.
  *
- * <p>When ADMIN_EMAIL is set, the account with that email becomes an administrator. If no such
- * account exists, it is created with ADMIN_PASSWORD and ADMIN_PHONE_NUMBER. An existing
- * account keeps its password. Running it again changes nothing. Passwords are never logged.</p>
+ * <p>Runs only at application start-up (no endpoint, never in tests), and only when the server's
+ * environment sets ADMIN_EMAIL; there are no default credentials. An existing account is promoted
+ * only when both its email and its verified phone number match ADMIN_EMAIL and
+ * ADMIN_PHONE_NUMBER; otherwise the account is created with ADMIN_PASSWORD (8 to 72 characters).
+ * An existing account keeps its password. Running it again changes nothing. Passwords are
+ * never logged.</p>
  */
 @Slf4j
 @Service
@@ -53,6 +57,8 @@ public class AdminBootstrapService {
             return Outcome.INVALID_SETTINGS;
         }
 
+        String phoneNumber = properties.phoneNumber() == null ? null : properties.phoneNumber().replace(" ", "");
+
         Optional<User> existing = userRepository.findByEmailIgnoreCase(email);
 
         if (existing.isPresent()) {
@@ -63,6 +69,21 @@ public class AdminBootstrapService {
                 return Outcome.ALREADY_ADMIN;
             }
 
+            // Email addresses are not verified, so the email alone does not prove whose account this
+            // is: someone could have registered first with the administrator's address. Phone numbers
+            // are verified by SMS code at sign-up, so the account's phone must also match.
+            if (phoneNumber == null || !phoneNumber.equals(user.getPhoneNumber())) {
+                log.error("Administrator bootstrap: an account uses {} but its phone number is not ADMIN_PHONE_NUMBER. "
+                        + "Nothing was changed. Set ADMIN_PHONE_NUMBER to that account's verified phone number "
+                        + "if it is yours.", email);
+                return Outcome.INVALID_SETTINGS;
+            }
+
+            if (user.getAccountStatus() != AccountStatus.ACTIVE) {
+                log.error("Administrator bootstrap: the account {} is suspended. Nothing was changed.", email);
+                return Outcome.INVALID_SETTINGS;
+            }
+
             user.grantAdministratorRole();
             userRepository.save(user);
             log.warn("Administrator bootstrap: {} is now an administrator (password unchanged).", email);
@@ -70,7 +91,6 @@ public class AdminBootstrapService {
         }
 
         String password = properties.password();
-        String phoneNumber = properties.phoneNumber() == null ? null : properties.phoneNumber().replace(" ", "");
 
         if (password == null || password.length() < PASSWORD_MIN || password.length() > PASSWORD_MAX) {
             log.error("Administrator bootstrap: no account uses {}. Set ADMIN_PASSWORD (8 to 72 characters) "

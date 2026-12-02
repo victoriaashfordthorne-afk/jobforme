@@ -1,0 +1,78 @@
+# Render Blueprint for the JobForMe backend and its PostgreSQL database.
+# NOT applied automatically: create the services in the Render dashboard (or apply this blueprint)
+# only after the checklist in db/manual/RENDER_DEPLOYMENT.md. Secrets are entered in Render
+# ("sync: false"), never written here. The Angular frontend has its own render.yaml in its repository.
+
+databases:
+  - name: jobforme-db
+    databaseName: jobforme
+    user: jobforme
+    plan: basic-256mb          # choose the plan you want
+    region: frankfurt          # same region as the web service
+
+services:
+  - type: web
+    name: jobforme-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: frankfurt
+    plan: starter              # 512 MB minimum recommended for Spring Boot
+    healthCheckPath: /actuator/health
+    autoDeploy: false
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: prod            # add ",smspro" once SMSPro is tested and approved
+      # jdbc:postgresql://<internal host>:5432/<database> — built from the database's internal address
+      - key: DB_URL
+        sync: false
+      - key: DB_USERNAME
+        fromDatabase: { name: jobforme-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: jobforme-db, property: password }
+      - key: JWT_SECRET
+        sync: false            # at least 44 Base64 characters, e.g. openssl rand -base64 48
+      - key: FRONTEND_URL
+        sync: false            # https://<frontend>.onrender.com (no trailing slash)
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false            # https://<frontend>.onrender.com/login/oauth2/code/google
+      # First administrator (start-up only). An existing account is promoted only if BOTH its email
+      # and its verified phone number match; otherwise the account is created with ADMIN_PASSWORD.
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PHONE_NUMBER
+        sync: false            # always required, international format: +2376XXXXXXXX
+      - key: ADMIN_PASSWORD
+        sync: false            # only to create the account (8-72 characters); remove afterwards
+      - key: ADMIN_FULL_NAME
+        sync: false            # optional, default "Administrator"
+      # Official Mobile Money accounts (from Mbemnova). Empty = that method is unavailable (503).
+      - key: PAYMENT_MTN_ACCOUNT_NAME
+        sync: false
+      - key: PAYMENT_MTN_ACCOUNT_NUMBER
+        sync: false
+      - key: PAYMENT_MTN_INSTRUCTIONS_FR
+        sync: false            # optional
+      - key: PAYMENT_MTN_INSTRUCTIONS_EN
+        sync: false            # optional
+      - key: PAYMENT_ORANGE_ACCOUNT_NAME
+        sync: false
+      - key: PAYMENT_ORANGE_ACCOUNT_NUMBER
+        sync: false
+      - key: PAYMENT_ORANGE_INSTRUCTIONS_FR
+        sync: false            # optional
+      - key: PAYMENT_ORANGE_INSTRUCTIONS_EN
+        sync: false            # optional
+      # SMSPro, only with SPRING_PROFILES_ACTIVE=prod,smspro (requires src/main/resources/application-smspro.yml
+      # and SmsProSmsService to be committed). Without an SMS provider, sign-up codes return 503.
+      - key: SMSPRO_API_KEY
+        sync: false
+      - key: SMSPRO_SENDER_ID
+        sync: false            # default JOBFORME; must be approved by SMSPro
+      - key: SMSPRO_BASE_URL
+        sync: false            # optional, default https://v2.smspro.cm
+      - key: JWT_EXPIRATION_MS
+        sync: false            # optional, default 1800000 (30 minutes)

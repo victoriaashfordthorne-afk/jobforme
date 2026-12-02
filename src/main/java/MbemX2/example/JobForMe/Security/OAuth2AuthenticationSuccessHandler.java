@@ -6,29 +6,40 @@ import MbemX2.example.JobForMe.Entity.User;
 import MbemX2.example.JobForMe.Service.GoogleAccountService;
 import MbemX2.example.JobForMe.enums.AccountStatus;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
-import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
-import org.springframework.http.HttpStatus;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+/**
+ * After Google has authenticated the user, sends the browser back to the Angular app at
+ * {@code <FRONTEND_URL>/auth/google/callback} with one of:
+ * <ul>
+ *   <li>{@code code=…}: a one-time code the app exchanges for the normal JobForMe JWT;</li>
+ *   <li>{@code status=phone_required}: a new Google user must verify a phone number first
+ *       (the Google identity waits in the HTTP session);</li>
+ *   <li>{@code status=link_required}: an existing, unlinked account uses the same email; its owner
+ *       must enter its password before Google is linked (never linked on email alone);</li>
+ *   <li>{@code error=unverified|suspended}.</li>
+ * </ul>
+ * Roles are the account's own roles; Google never grants ADMIN.
+ */
+@Slf4j
 @Component
-@RequiredArgsConstructor
 public class OAuth2AuthenticationSuccessHandler
         implements AuthenticationSuccessHandler {
 
@@ -36,11 +47,38 @@ public class OAuth2AuthenticationSuccessHandler
     private static final String GOOGLE_EMAIL = "PENDING_GOOGLE_EMAIL";
     private static final String GOOGLE_NAME = "PENDING_GOOGLE_NAME";
     private static final String GOOGLE_PHOTO = "PENDING_GOOGLE_PHOTO";
+    /** Id of the existing account proposed for linking (status=link_required). */
+    public static final String GOOGLE_LINK_USER_ID = "PENDING_GOOGLE_LINK_USER_ID";
+    public static final String GOOGLE_LINK_ATTEMPTS = "PENDING_GOOGLE_LINK_ATTEMPTS";
+    /** A pending Google sign-up or link expires after 15 minutes of inactivity. */
+    static final int PENDING_SESSION_SECONDS = 15 * 60;
+
+    static final String CALLBACK_PATH = "/auth/google/callback";
 
     private final GoogleAccountService googleAccountService;
     private final JwtService jwtService;
     private final JwtProperties jwtProperties;
-    private final ObjectMapper objectMapper;
+    private final GoogleLoginCodeStore codeStore;
+    private final String frontendUrl;
+
+    public OAuth2AuthenticationSuccessHandler(
+            GoogleAccountService googleAccountService,
+            JwtService jwtService,
+            JwtProperties jwtProperties,
+            GoogleLoginCodeStore codeStore,
+            @Value("${app.frontend-url:http://localhost:4200}") String frontendUrl) {
+
+        this.googleAccountService = googleAccountService;
+        this.jwtService = jwtService;
+        this.jwtProperties = jwtProperties;
+        this.codeStore = codeStore;
+        this.frontendUrl = frontendUrl.replaceAll("/+$", "");
+    }
+
+    /** The app page that receives the result of a Google sign-in. */
+    static String callbackUrl(String frontendUrl, String query) {
+        return frontendUrl.replaceAll("/+$", "") + CALLBACK_PATH + "?" + query;
+    }
 
     @Override
     public void onAuthenticationSuccess(
@@ -59,8 +97,6 @@ public class OAuth2AuthenticationSuccessHandler
 
         Boolean emailVerified = oauth2User.getAttribute("email_verified");
 
-        response.setContentType("application/json");
-        response.setCharacterEncoding("UTF-8");
         response.setHeader("Cache-Control", "no-store");
 
         // Validate Google's identity information.
@@ -68,71 +104,47 @@ public class OAuth2AuthenticationSuccessHandler
                 || email == null || email.isBlank()
                 || !Boolean.TRUE.equals(emailVerified)) {
 
-            response.setStatus(HttpStatus.UNAUTHORIZED.value());
-
-            objectMapper.writeValue(
-                    response.getWriter(),
-                    Map.of(
-                            "status", "GOOGLE_VERIFICATION_FAILED",
-                            "message", "Google identity or email verification failed."
-                    )
-            );
-
+            endSession(request);
+            response.sendRedirect(callbackUrl(frontendUrl, "error=unverified"));
             return;
         }
 
-        // Find an existing account or link an existing email account.
-        User user = googleAccountService.findOrLinkExistingAccount(
-                googleSubject,
-                email
-        );
+        // Only an already-linked Google identity signs in directly; a matching email is not proof.
+        GoogleAccountService.Resolution resolution = googleAccountService.resolve(googleSubject, email);
 
-        // A new Google user must verify their phone first.
-        if (user == null) {
+        if (resolution.outcome() != GoogleAccountService.Outcome.LINKED_ACCOUNT) {
 
-            HttpSession session = request.getSession(true);
+            HttpSession session = keepOnlyPendingGoogleIdentity(request);
 
-            // Store temporary Google information in one session.
             session.setAttribute(GOOGLE_SUBJECT, googleSubject);
             session.setAttribute(GOOGLE_EMAIL, email);
             session.setAttribute(GOOGLE_NAME, fullName);
             session.setAttribute(GOOGLE_PHOTO, profilePhoto);
 
-            response.setStatus(HttpStatus.ACCEPTED.value());
-
-            Map<String, Object> result = new LinkedHashMap<>();
-
-            result.put("status", "PHONE_VERIFICATION_REQUIRED");
-            result.put(
-                    "message",
-                    "Verify your phone number to complete registration."
-            );
-            result.put("email", email);
-            result.put("fullName", fullName);
-            result.put("profilePhoto", profilePhoto);
-
-            objectMapper.writeValue(response.getWriter(), result);
-
+            if (resolution.outcome() == GoogleAccountService.Outcome.LINK_REQUIRED) {
+                // An unlinked account uses this email: its owner must confirm with its password.
+                session.setAttribute(GOOGLE_LINK_USER_ID, resolution.user().getId());
+                session.setAttribute(GOOGLE_LINK_ATTEMPTS, 0);
+                response.sendRedirect(callbackUrl(frontendUrl, "status=link_required"));
+            } else {
+                // A new Google user must verify a phone number first.
+                session.removeAttribute(GOOGLE_LINK_USER_ID);
+                response.sendRedirect(callbackUrl(frontendUrl, "status=phone_required"));
+            }
             return;
         }
+
+        User user = resolution.user();
 
         // Do not authenticate suspended accounts.
         if (user.getAccountStatus() != AccountStatus.ACTIVE) {
 
-            response.setStatus(HttpStatus.FORBIDDEN.value());
-
-            objectMapper.writeValue(
-                    response.getWriter(),
-                    Map.of(
-                            "status", "ACCOUNT_SUSPENDED",
-                            "message", "Your JobForMe account is suspended."
-                    )
-            );
-
+            endSession(request);
+            response.sendRedirect(callbackUrl(frontendUrl, "error=suspended"));
             return;
         }
 
-        // Generate JobForMe's own JWT.
+        // Generate JobForMe's own JWT with the account's actual roles.
         Set<String> roles = user.getRoles().stream()
                 .map(Enum::name)
                 .collect(Collectors.toSet());
@@ -155,17 +167,28 @@ public class OAuth2AuthenticationSuccessHandler
                         roles
                 );
 
-        // Return successful authentication.
-        response.setStatus(HttpStatus.OK.value());
+        // The temporary OAuth2 session is no longer needed: the app uses the JWT.
+        endSession(request);
 
-        objectMapper.writeValue(
-                response.getWriter(),
-                authResponse
-        );
+        response.sendRedirect(callbackUrl(frontendUrl, "code=" + codeStore.issue(authResponse)));
+    }
 
-        // Remove the temporary OAuth2 session after successful login.
+    /**
+     * Spring Security has just stored the Google login in the HTTP session. That session must not
+     * act as a login for the API (only the JobForMe JWT does), so the stored security context is
+     * removed and only the pending Google details are kept until the user finishes.
+     */
+    private static HttpSession keepOnlyPendingGoogleIdentity(HttpServletRequest request) {
+        SecurityContextHolder.clearContext();
+        HttpSession session = request.getSession(true);
+        session.removeAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
+        session.setMaxInactiveInterval(PENDING_SESSION_SECONDS);
+        return session;
+    }
+
+    private static void endSession(HttpServletRequest request) {
+        SecurityContextHolder.clearContext();
         HttpSession session = request.getSession(false);
-
         if (session != null) {
             session.invalidate();
         }

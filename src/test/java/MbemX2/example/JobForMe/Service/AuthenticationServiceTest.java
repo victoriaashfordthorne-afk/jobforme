@@ -54,6 +54,9 @@ class AuthenticationServiceTest {
     @Mock
     private HttpSession session;
 
+    @Mock
+    private GoogleAccountService googleAccountService;
+
     private AuthenticationService authenticationService;
 
     private static final String PHONE_NUMBER = "+237690123456";
@@ -73,6 +76,7 @@ class AuthenticationServiceTest {
         );
 
         authenticationService = new AuthenticationService(
+                googleAccountService,
                 otpVerificationService,
                 userRepository,
                 userService,

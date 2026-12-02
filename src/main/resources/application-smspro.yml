@@ -1,0 +1,6 @@
+
+app:
+  smspro:
+    base-url: ${SMSPRO_BASE_URL:https://v2.smspro.cm}
+    api-key: ${SMSPRO_API_KEY}
+    sender-id: ${SMSPRO_SENDER_ID:JOBFORME}
