@@ -18,6 +18,7 @@ import MbemX2.example.JobForMe.exception.ServiceUnavailableException;
 import MbemX2.example.JobForMe.exception.TooManyRequestsException;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -29,6 +30,7 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.List;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -118,8 +120,18 @@ public class OtpVerificationService {
             );
         }
 
-        // Send the OTP.
-        smsService.sendSms(phoneNumber, message);
+        // Send the OTP before saving it: if delivery fails, nothing is stored and the client is
+        // told the truth (503) instead of a false "OTP sent".
+        try {
+            smsService.sendSms(phoneNumber, message);
+        } catch (ServiceUnavailableException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            log.error("SMS delivery failed for an OTP ({}): {}", purpose, e.getMessage());
+            throw new ServiceUnavailableException(
+                    "The verification SMS could not be sent. Please try again later."
+            );
+        }
 
         // Expire previous pending OTPs.
         for (OtpVerification previousOtp : previousOtps) {

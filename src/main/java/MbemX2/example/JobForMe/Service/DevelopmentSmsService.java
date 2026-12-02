@@ -7,7 +7,7 @@ import org.springframework.stereotype.Service;
 
 @Slf4j
 @Service
-@Profile("dev")
+@Profile("dev & !prod")
 public class DevelopmentSmsService implements SmsService {
 
     @Override

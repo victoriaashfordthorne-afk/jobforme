@@ -149,6 +149,40 @@ class OtpVerificationServiceTest {
     }
 
     @Test
+    void sendOtpReturns503AndStoresNothingWhenTheSmsProviderFails() {
+
+        OtpRequestDto request = new OtpRequestDto(PHONE, OtpPurpose.REGISTRATION);
+        when(userRepository.existsByPhoneNumber(PHONE)).thenReturn(false);
+        when(otpVerificationRepository.findByPhoneNumberAndOtpPurposeOrderByCreatedAtDesc(PHONE, OtpPurpose.REGISTRATION))
+                .thenReturn(List.of());
+        doThrow(new RuntimeException("provider timeout")).when(smsService).sendSms(eq(PHONE), anyString());
+
+        var error = assertThrows(
+                MbemX2.example.JobForMe.exception.ServiceUnavailableException.class,
+                () -> otpVerificationService.sendOtp(request));
+
+        assertEquals("The verification SMS could not be sent. Please try again later.", error.getMessage());
+        verify(otpVerificationRepository, never()).save(any(OtpVerification.class));
+        verify(otpVerificationRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void sendOtpReturns503AndStoresNothingWithoutAnSmsProvider() {
+
+        OtpRequestDto request = new OtpRequestDto(PHONE, OtpPurpose.REGISTRATION);
+        when(userRepository.existsByPhoneNumber(PHONE)).thenReturn(false);
+        when(otpVerificationRepository.findByPhoneNumberAndOtpPurposeOrderByCreatedAtDesc(PHONE, OtpPurpose.REGISTRATION))
+                .thenReturn(List.of());
+        when(smsServiceProvider.getIfAvailable()).thenReturn(null);
+
+        assertThrows(
+                MbemX2.example.JobForMe.exception.ServiceUnavailableException.class,
+                () -> otpVerificationService.sendOtp(request));
+
+        verify(otpVerificationRepository, never()).save(any(OtpVerification.class));
+    }
+
+    @Test
     void sendOtpShouldRejectNullPurpose() {
 
         OtpRequestDto request = new OtpRequestDto(PHONE, null);
