@@ -1,7 +1,8 @@
 
 # Behind Render's proxy: trust X-Forwarded-* so redirects and URLs use https and the public host.
-# The session cookie only carries a pending Google sign-in (the API itself uses the JWT): HTTPS
-# only, not readable by JavaScript, and SameSite=Lax so it survives Google's top-level redirect back.
+# The session cookie only carries a pending Google sign-in (the API itself uses the JWT, never this
+# cookie). The frontend and the API are on different Render domains, so the cookie must be sent on
+# the frontend's cross-site requests for that step: SameSite=None, Secure, HttpOnly.
 server:
   forward-headers-strategy: framework
   servlet:
@@ -10,14 +11,25 @@ server:
       cookie:
         secure: true
         http-only: true
-        same-site: lax
+        same-site: none
 
 spring:
+  # Database connection: environment variables ONLY. Never put a URL with a user or password here.
+  #   DB_URL      = jdbc:postgresql://<Supabase pooler host>:6543/postgres?sslmode=require
+  #   DB_USERNAME = postgres.<Supabase project ref>   (the project that contains the JobForMe tables)
+  #   DB_PASSWORD = the database password
   datasource:
-    url: jdbc:postgresql://aws-0-eu-west-1.pooler.supabase.com:6543/postgres?user=postgres.ntyksqywvbbxxgasalhc&password=Sidolin%40199
-    username: postgres.ntyksqywvbbxxgasalhc
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      # Supabase's pooler (PgBouncer, transaction mode, port 6543) does not keep server-side
+      # prepared statements between transactions: without this the driver fails with
+      # 'prepared statement "S_1" already exists'. Harmless on a direct or session connection.
+      data-source-properties:
+        prepareThreshold: 0
+      maximum-pool-size: 5
 
   jpa:
     hibernate:
@@ -26,8 +38,11 @@ spring:
     properties:
       hibernate:
         format_sql: false
+        # The JobForMe tables live in the public schema; validate exactly there (Supabase has
+        # other schemas such as auth and storage).
+        default_schema: public
 
-# The API documentation is not public in production.
+# API documentation (enabled on purpose for the demonstration).
 springdoc:
   api-docs:
     enabled: true
@@ -45,6 +60,9 @@ app:
     secret: ${JWT_SECRET}
     expiration-ms: ${JWT_EXPIRATION_MS:1800000}
 
+  # The deployed Angular app (Google sign-in returns there).
+  frontend-url: ${FRONTEND_URL:https://jobforme-frontend.onrender.com}
+
   cors:
     allowed-origins:
-      - ${FRONTEND_URL:}
+      - ${FRONTEND_URL:https://jobforme-frontend.onrender.com}
