@@ -46,9 +46,11 @@ services:
       - key: ADMIN_PHONE_NUMBER
         sync: false            # always required, international format: +2376XXXXXXXX
       - key: ADMIN_PASSWORD
-        sync: false            # only to create the account (8-72 characters); remove afterwards
+        sync: false            # to create the account, or with ADMIN_RESET_PASSWORD (8-72 characters, no surrounding spaces/quotes)
       - key: ADMIN_FULL_NAME
         sync: false            # optional, default "Administrator"
+      - key: ADMIN_RESET_PASSWORD
+        sync: false            # one start only: true = replace the admin's password with ADMIN_PASSWORD; then remove both
       # Official Mobile Money accounts (from Mbemnova). Empty = that method is unavailable (503).
       - key: PAYMENT_MTN_ACCOUNT_NAME
         sync: false
@@ -66,13 +68,12 @@ services:
         sync: false            # optional
       - key: PAYMENT_ORANGE_INSTRUCTIONS_EN
         sync: false            # optional
-      # SMSPro, only with SPRING_PROFILES_ACTIVE=prod,smspro (requires src/main/resources/application-smspro.yml
-      # and SmsProSmsService to be committed). Without an SMS provider, sign-up codes return 503.
-      - key: SMSPRO_API_KEY
+      # SMS verification codes through Twilio: all three are required, otherwise code requests answer 503.
+      - key: TWILIO_ACCOUNT_SID
+        sync: false            # Twilio Console > Account Info (starts with AC)
+      - key: TWILIO_AUTH_TOKEN
         sync: false
-      - key: SMSPRO_SENDER_ID
-        sync: false            # default JOBFORME; must be approved by SMSPro
-      - key: SMSPRO_BASE_URL
-        sync: false            # optional, default https://v2.smspro.cm
+      - key: TWILIO_FROM_NUMBER
+        sync: false            # your Twilio number, international format (+1...)
       - key: JWT_EXPIRATION_MS
         sync: false            # optional, default 1800000 (30 minutes)

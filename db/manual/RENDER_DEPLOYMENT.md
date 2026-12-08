@@ -47,7 +47,7 @@ The container listens on Render's `PORT` (Spring: `server.port=${PORT:8080}`).
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `SPRING_PROFILES_ACTIVE` | yes | `prod`. Add `,smspro` only once SMSPro has been tested with a live key and an approved sender ID. |
+| `SPRING_PROFILES_ACTIVE` | yes | `prod`. |
 | `DB_URL` | yes | `jdbc:postgresql://<internal host>:5432/<database>` (from the database's **internal** address; Render's `postgres://…` URL is not a JDBC URL). |
 | `DB_USERNAME`, `DB_PASSWORD` | yes | Database user and password (Render can link them from the database). |
 | `JWT_SECRET` | yes | Random Base64, at least 44 characters: `openssl rand -base64 48`. |
@@ -55,12 +55,13 @@ The container listens on Render's `PORT` (Spring: `server.port=${PORT:8080}`).
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | yes | From Google Cloud (OAuth client "Web application"). The application does not start without them. |
 | `GOOGLE_REDIRECT_URI` | yes in production | `https://<frontend>.onrender.com/login/oauth2/code/google` |
 | `ADMIN_EMAIL`, `ADMIN_PHONE_NUMBER` | first start | The first administrator. An existing account is promoted only if **both** its email and its verified phone number match (emails are not verified, phone numbers are). |
-| `ADMIN_PASSWORD` | only to create the account | 8 to 72 characters. Never used for an existing account. Remove it once the account exists. |
+| `ADMIN_PASSWORD` | to create the account, or with `ADMIN_RESET_PASSWORD` | 8 to 72 characters; no spaces at the start or end, no quotes around it, no line breaks (such values are refused). For an existing account it is ignored unless `ADMIN_RESET_PASSWORD=true`; the log warns when it differs from the stored password. Remove it once it has been applied. |
+| `ADMIN_RESET_PASSWORD` | one start only | `true` replaces the existing administrator's password with `ADMIN_PASSWORD`, only if the account's email **and** verified phone match `ADMIN_EMAIL` and `ADMIN_PHONE_NUMBER`. Roles and data are untouched. Remove it (and `ADMIN_PASSWORD`) after that start. |
 | `ADMIN_FULL_NAME` | optional | Name of a newly created administrator (default "Administrator"). |
 | `PAYMENT_MTN_ACCOUNT_NAME`, `PAYMENT_MTN_ACCOUNT_NUMBER` | for MTN payments | Official MTN Mobile Money account (from Mbemnova). Empty = MTN unavailable (503). |
 | `PAYMENT_ORANGE_ACCOUNT_NAME`, `PAYMENT_ORANGE_ACCOUNT_NUMBER` | for Orange payments | Official Orange Money account. Empty = Orange unavailable. |
 | `PAYMENT_*_INSTRUCTIONS_FR`, `PAYMENT_*_INSTRUCTIONS_EN` | optional | Extra payment instructions shown to providers. |
-| `SMSPRO_API_KEY`, `SMSPRO_SENDER_ID`, `SMSPRO_BASE_URL` | with `smspro` profile | SMSPro credentials (`SMSPRO_SENDER_ID` default `JOBFORME`, `SMSPRO_BASE_URL` default `https://v2.smspro.cm`). The `smspro` profile needs `application-smspro.yml` and `SmsProSmsService.java`, which are **not committed yet**. Without an SMS provider, sign-up codes return 503. |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | for registration | Twilio credentials and sending number (international format). All three enable SMS verification codes; without them, code requests answer 503. In Twilio, enable Cameroon under Messaging → Geo permissions; a trial account only delivers to numbers verified in Twilio. |
 | `PORT` | set by Render | Do not set it yourself. |
 | `JWT_EXPIRATION_MS` | optional | Default 1800000 (30 minutes). |
 

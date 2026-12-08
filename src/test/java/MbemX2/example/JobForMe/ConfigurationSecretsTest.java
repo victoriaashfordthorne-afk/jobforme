@@ -39,6 +39,21 @@ class ConfigurationSecretsTest {
     }
 
     @Test
+    void smsCredentialsComeOnlyFromEnvironmentVariables() throws IOException {
+        String shared = Files.readString(RESOURCES.resolve("application.yml"), StandardCharsets.UTF_8);
+
+        assertTrue(shared.contains("account-sid: ${TWILIO_ACCOUNT_SID:}"));
+        assertTrue(shared.contains("auth-token: ${TWILIO_AUTH_TOKEN:}"));
+        assertTrue(shared.contains("from-number: ${TWILIO_FROM_NUMBER:}"));
+
+        Pattern twilioSecret = Pattern.compile("AC[0-9a-f]{32}|SK[0-9a-f]{32}");
+        for (Path file : configFiles()) {
+            assertFalse(twilioSecret.matcher(Files.readString(file, StandardCharsets.UTF_8)).find(),
+                    file + " contains a Twilio account or key id");
+        }
+    }
+
+    @Test
     void productionReadsTheDatabaseFromEnvironmentVariables() throws IOException {
         String prod = Files.readString(RESOURCES.resolve("application-prod.yml"), StandardCharsets.UTF_8);
 

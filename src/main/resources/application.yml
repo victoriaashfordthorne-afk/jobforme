@@ -37,6 +37,14 @@ app:
   # Address of the Angular app; Google sign-in sends the browser back to <frontend-url>/auth/google/callback.
   frontend-url: ${FRONTEND_URL:http://localhost:4200}
 
+  # SMS delivery of verification codes (registration, phone change). Empty = no SMS provider:
+  # in production code requests then answer 503. Set all three on the server to enable Twilio.
+  sms:
+    twilio:
+      account-sid: ${TWILIO_ACCOUNT_SID:}
+      auth-token: ${TWILIO_AUTH_TOKEN:}
+      from-number: ${TWILIO_FROM_NUMBER:}
+
   # First administrator, created or promoted at start-up. Empty by default: nothing happens
   # until ADMIN_EMAIL is set. See AdminBootstrapService.
   admin:
@@ -45,6 +53,9 @@ app:
       password: ${ADMIN_PASSWORD:}
       phone-number: ${ADMIN_PHONE_NUMBER:}
       full-name: ${ADMIN_FULL_NAME:}
+      # One start only: replace the existing administrator's password with ADMIN_PASSWORD
+      # (email and verified phone must match). Remove it, and ADMIN_PASSWORD, afterwards.
+      reset-password: ${ADMIN_RESET_PASSWORD:false}
 
   # Official Mobile Money payment details for manual payments. Intentionally EMPTY: the real
   # values come from Mbemnova and are supplied through these environment variables. While a

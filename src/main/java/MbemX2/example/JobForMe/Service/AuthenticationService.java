@@ -24,6 +24,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -32,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -44,6 +46,9 @@ public class AuthenticationService {
     private static final String GOOGLE_LINK_USER_ID = OAuth2AuthenticationSuccessHandler.GOOGLE_LINK_USER_ID;
     private static final String GOOGLE_LINK_ATTEMPTS = OAuth2AuthenticationSuccessHandler.GOOGLE_LINK_ATTEMPTS;
     static final int MAX_GOOGLE_LINK_ATTEMPTS = 5;
+    /** Same format BCryptPasswordEncoder accepts ($2a$, $2b$ or $2y$, cost, 53 characters). */
+    private static final java.util.regex.Pattern BCRYPT_HASH =
+            java.util.regex.Pattern.compile("\\A\\$2([aby])?\\$\\d\\d\\$[./0-9A-Za-z]{53}");
 
     private final GoogleAccountService googleAccountService;
     private final OtpVerificationService otpVerificationService;
@@ -114,9 +119,14 @@ public class AuthenticationService {
 
         User user = userRepository.findByEmailIgnoreCase(
                 email.trim()
-        ).orElseThrow(() -> new IllegalArgumentException(
-                "Invalid email or password."
-        ));
+        ).orElse(null);
+
+        // The response is the same for every failure (no account enumeration); the server log
+        // records the actual reason, without the password or the hash.
+        if (user == null) {
+            log.info("Login refused: no account uses the email {}.", maskEmail(email));
+            throw new IllegalArgumentException("Invalid email or password.");
+        }
 
         if (user.getAccountStatus() != AccountStatus.ACTIVE) {
             throw new OperationForbiddenException(
@@ -124,14 +134,21 @@ public class AuthenticationService {
             );
         }
 
-        if (!user.hasPassword()
-                || !passwordEncoder.matches(
-                password,
-                user.getPasswordHash()
-        )) {
-            throw new IllegalArgumentException(
-                    "Invalid email or password."
-            );
+        if (!user.hasPassword()) {
+            log.info("Login refused for user #{}: the account has no password (Google-only account).", user.getId());
+            throw new IllegalArgumentException("Invalid email or password.");
+        }
+
+        // The password encoder alone decides; the format check only explains a refusal in the log.
+        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
+            if (BCRYPT_HASH.matcher(user.getPasswordHash()).matches()) {
+                log.info("Login refused for user #{}: wrong password.", user.getId());
+            } else {
+                log.warn("Login refused for user #{}: the stored password is not a BCrypt hash, so no password "
+                        + "can match it. It was probably written to the database directly instead of through "
+                        + "registration or the administrator bootstrap.", user.getId());
+            }
+            throw new IllegalArgumentException("Invalid email or password.");
         }
 
         UserResponseDto userResponse =
@@ -269,6 +286,16 @@ public class AuthenticationService {
         session.invalidate();
 
         return createAuthenticationResponse(userService.getUserById(user.getId()));
+    }
+
+    /** "a***@example.com": enough to recognise an account in a log, without writing the full address. */
+    static String maskEmail(String email) {
+        String value = email == null ? "" : email.trim();
+        int at = value.indexOf('@');
+        if (at <= 0) {
+            return "***";
+        }
+        return value.charAt(0) + "***" + value.substring(at);
     }
 
     /**

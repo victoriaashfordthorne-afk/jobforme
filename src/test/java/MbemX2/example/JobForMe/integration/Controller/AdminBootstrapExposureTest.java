@@ -55,6 +55,7 @@ class AdminBootstrapExposureTest {
         assertFalse(bootstrapProperties.isConfigured(), "ADMIN_EMAIL must have no default value");
         assertTrue(bootstrapProperties.password() == null || bootstrapProperties.password().isEmpty());
         assertTrue(bootstrapProperties.phoneNumber() == null || bootstrapProperties.phoneNumber().isEmpty());
+        assertFalse(bootstrapProperties.resetPassword(), "ADMIN_RESET_PASSWORD must default to false");
         assertFalse(context.containsBean("adminBootstrapRunner"));
     }
 
