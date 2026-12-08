@@ -48,12 +48,15 @@ public class SecurityConfig {
 
   @Bean
   public CorsConfigurationSource corsConfigurationSource(
-    @Value("${app.cors.allowed-origins:http://localhost:4200}")
-    List<String> allowedOrigins) {
+    @Value("${app.frontend-url:http://localhost:4200}")
+    String frontendUrl
+  ) {
 
     CorsConfiguration configuration = new CorsConfiguration();
 
-    configuration.setAllowedOrigins(allowedOrigins);
+    configuration.setAllowedOrigins(
+      List.of(frontendUrl.trim())
+    );
 
     configuration.setAllowedMethods(List.of(
       "GET",
@@ -91,7 +94,8 @@ public class SecurityConfig {
   @Bean
   public SecurityFilterChain securityFilterChain(
     HttpSecurity http,
-    CorsConfigurationSource corsConfigurationSource) throws Exception {
+    CorsConfigurationSource corsConfigurationSource
+  ) throws Exception {
 
     http
       .cors(cors ->
