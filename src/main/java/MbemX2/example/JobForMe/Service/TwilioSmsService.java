@@ -76,22 +76,31 @@ public class TwilioSmsService implements SmsService {
         String credentials = Base64.getEncoder()
                 .encodeToString((accountSid + ":" + authToken).getBytes(StandardCharsets.UTF_8));
 
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/2010-04-01/Accounts/" + accountSid + "/Messages.json"))
-                .timeout(Duration.ofSeconds(15))
-                .header("Authorization", "Basic " + credentials)
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-                .build();
+        // Every failure below becomes an exception whose message is safe to log: no exception text
+        // from the HTTP stack (it can contain the request address, which holds the Account SID) is
+        // ever passed on, and no cause is attached.
+        HttpRequest request;
+        try {
+            request = HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + "/2010-04-01/Accounts/" + accountSid + "/Messages.json"))
+                    .timeout(Duration.ofSeconds(15))
+                    .header("Authorization", "Basic " + credentials)
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                    .build();
+        } catch (RuntimeException invalidSettings) {
+            throw new IllegalStateException(
+                    "Twilio SMS not sent: category=CONFIGURATION (check TWILIO_ACCOUNT_SID and the Twilio base URL).");
+        }
 
         HttpResponse<String> response;
         try {
             response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("The SMS request to Twilio was interrupted.", e);
-        } catch (IOException e) {
-            throw new IllegalStateException("Could not reach Twilio.", e);
+            throw new IllegalStateException("Twilio SMS not sent: category=INTERRUPTED.");
+        } catch (IOException | RuntimeException e) {
+            throw new IllegalStateException("Twilio SMS not sent: category=NETWORK (" + e.getClass().getSimpleName() + ").");
         }
 
         if (response.statusCode() != 201) {
@@ -101,11 +110,39 @@ public class TwilioSmsService implements SmsService {
         log.info("SMS accepted by Twilio for {}.", maskPhone(phoneNumber));
     }
 
+    /** Safe, readable cause of a refusal, from the HTTP status and Twilio's numeric error code. */
+    enum Category { AUTHENTICATION, RECIPIENT_NOT_ALLOWED, INVALID_NUMBER, SENDER_NOT_ALLOWED, RATE_LIMITED,
+        PROVIDER_UNAVAILABLE, REQUEST_REJECTED }
+
+    static Category categorize(int httpStatus, String twilioCode) {
+        if (twilioCode != null) {
+            switch (twilioCode) {
+                case "20003", "20005", "20008" -> { return Category.AUTHENTICATION; }
+                case "21608", "21408", "21610", "21612", "21614" -> { return Category.RECIPIENT_NOT_ALLOWED; }
+                case "21211", "21217", "21401", "21421" -> { return Category.INVALID_NUMBER; }
+                case "21606", "21659", "21660", "21212" -> { return Category.SENDER_NOT_ALLOWED; }
+                case "20429", "14107" -> { return Category.RATE_LIMITED; }
+                default -> { }
+            }
+        }
+        if (httpStatus == 401 || httpStatus == 403) {
+            return Category.AUTHENTICATION;
+        }
+        if (httpStatus == 429) {
+            return Category.RATE_LIMITED;
+        }
+        if (httpStatus >= 500) {
+            return Category.PROVIDER_UNAVAILABLE;
+        }
+        return Category.REQUEST_REJECTED;
+    }
+
     /**
      * A refusal description that is safe to log. Twilio's response text can contain the recipient's
-     * phone number and other request details, so it is never included: only the HTTP status and
-     * Twilio's numeric error code, which identifies the cause (e.g. 21608: unverified number on a
-     * trial account; 21408: country not enabled; 20003: wrong credentials).
+     * phone number, the Account SID and other request details, so it is never included: only the
+     * HTTP status, a category and Twilio's numeric error code with its public documentation page
+     * (e.g. 21608: unverified number on a trial account; 21408: country not enabled; 20003: wrong
+     * credentials).
      */
     static String describeRefusal(int httpStatus, String responseBody) {
         String code = null;
@@ -115,10 +152,10 @@ public class TwilioSmsService implements SmsService {
                 code = matcher.group(1);
             }
         }
+        String prefix = "Twilio refused the SMS: category=" + categorize(httpStatus, code) + ", HTTP " + httpStatus;
         return code == null
-                ? "Twilio refused the SMS (HTTP " + httpStatus + ")."
-                : "Twilio refused the SMS (HTTP " + httpStatus + ", Twilio error " + code
-                        + ", see https://www.twilio.com/docs/errors/" + code + ").";
+                ? prefix + "."
+                : prefix + ", Twilio error " + code + " (https://www.twilio.com/docs/errors/" + code + ").";
     }
 
     static String maskPhone(String phone) {

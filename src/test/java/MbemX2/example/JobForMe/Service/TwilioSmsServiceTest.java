@@ -79,8 +79,57 @@ class TwilioSmsServiceTest {
         IllegalStateException error = assertThrows(IllegalStateException.class,
                 () -> service().sendSms("+237690123456", "code"));
 
-        assertEquals("Twilio refused the SMS (HTTP 400, Twilio error 21608, see https://www.twilio.com/docs/errors/21608).",
-                error.getMessage());
+        assertEquals("Twilio refused the SMS: category=RECIPIENT_NOT_ALLOWED, HTTP 400, Twilio error 21608 "
+                + "(https://www.twilio.com/docs/errors/21608).", error.getMessage());
+    }
+
+    @Test
+    void anAuthenticationFailureNeverEchoesTheAccountOrToken() {
+        status = 401;
+        // A response that (hypothetically) repeats request details must still never reach the message.
+        responseBody = "{\"code\": 20003, \"message\": \"Authenticate AC123 with secret-token\", "
+                + "\"more_info\": \"https://www.twilio.com/docs/errors/20003\", \"status\": 401}";
+
+        String message = assertThrows(IllegalStateException.class,
+                () -> service().sendSms("+237690123456", "code")).getMessage();
+
+        assertTrue(message.startsWith("Twilio refused the SMS: category=AUTHENTICATION, HTTP 401, Twilio error 20003"), message);
+        assertFalse(message.contains("AC123"), message);
+        assertFalse(message.contains("secret-token"), message);
+        assertFalse(message.contains("Authenticate"), message);
+    }
+
+    @Test
+    void networkAndConfigurationFailuresAreCategorisedWithoutRequestDetails() {
+        TwilioSmsService unreachable = new TwilioSmsService("http://127.0.0.1:1", "AC123", "secret-token", "+15005550006");
+        IllegalStateException network = assertThrows(IllegalStateException.class,
+                () -> unreachable.sendSms("+237690123456", "code"));
+        assertTrue(network.getMessage().startsWith("Twilio SMS not sent: category=NETWORK"), network.getMessage());
+        assertNull(network.getCause(), "no underlying exception (it could carry the request address)");
+
+        TwilioSmsService misconfigured = new TwilioSmsService("http://bad host", "AC123", "secret-token", "+15005550006");
+        IllegalStateException configuration = assertThrows(IllegalStateException.class,
+                () -> misconfigured.sendSms("+237690123456", "code"));
+        assertTrue(configuration.getMessage().contains("category=CONFIGURATION"), configuration.getMessage());
+
+        for (IllegalStateException e : new IllegalStateException[]{network, configuration}) {
+            assertFalse(e.getMessage().contains("AC123"), e.getMessage());
+            assertFalse(e.getMessage().contains("secret-token"), e.getMessage());
+            assertFalse(e.getMessage().contains("690123456"), e.getMessage());
+            assertFalse(e.getMessage().contains("127.0.0.1"), e.getMessage());
+        }
+    }
+
+    @Test
+    void categoriesCoverTheCommonTwilioFailures() {
+        assertEquals(TwilioSmsService.Category.AUTHENTICATION, TwilioSmsService.categorize(401, "20003"));
+        assertEquals(TwilioSmsService.Category.RECIPIENT_NOT_ALLOWED, TwilioSmsService.categorize(400, "21608"));
+        assertEquals(TwilioSmsService.Category.RECIPIENT_NOT_ALLOWED, TwilioSmsService.categorize(400, "21408"));
+        assertEquals(TwilioSmsService.Category.INVALID_NUMBER, TwilioSmsService.categorize(400, "21211"));
+        assertEquals(TwilioSmsService.Category.SENDER_NOT_ALLOWED, TwilioSmsService.categorize(400, "21606"));
+        assertEquals(TwilioSmsService.Category.RATE_LIMITED, TwilioSmsService.categorize(429, null));
+        assertEquals(TwilioSmsService.Category.PROVIDER_UNAVAILABLE, TwilioSmsService.categorize(503, null));
+        assertEquals(TwilioSmsService.Category.REQUEST_REJECTED, TwilioSmsService.categorize(400, "99999"));
     }
 
     @Test
@@ -94,8 +143,9 @@ class TwilioSmsServiceTest {
 
         // Not JSON, or no code: only the HTTP status, never the body.
         String plain = TwilioSmsService.describeRefusal(502, "<html>Bad gateway for +237690123456</html>");
-        assertEquals("Twilio refused the SMS (HTTP 502).", plain);
-        assertEquals("Twilio refused the SMS (HTTP 500).", TwilioSmsService.describeRefusal(500, null));
+        assertEquals("Twilio refused the SMS: category=PROVIDER_UNAVAILABLE, HTTP 502.", plain);
+        assertEquals("Twilio refused the SMS: category=PROVIDER_UNAVAILABLE, HTTP 500.",
+                TwilioSmsService.describeRefusal(500, null));
     }
 
     @Test
