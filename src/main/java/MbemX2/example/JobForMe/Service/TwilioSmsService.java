@@ -13,6 +13,8 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -22,10 +24,14 @@ import java.util.stream.Collectors;
  * <p>Created only when TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER are all set
  * (see SmsProviderConfig). Follows the SmsService contract: it returns only when Twilio has
  * accepted the message (HTTP 201) and throws otherwise, so the caller answers 503 and stores no
- * code. The verification code itself is never logged.</p>
+ * code. Never logged: the verification code, the full phone number (only its last 4 digits), the
+ * credentials, or Twilio's response text (only its numeric error code).</p>
  */
 @Slf4j
 public class TwilioSmsService implements SmsService {
+
+    /** Twilio's numeric error code in its JSON error response, e.g. "code": 21608 (at most 6 digits). */
+    private static final Pattern TWILIO_ERROR_CODE = Pattern.compile("\"code\"\\s*:\\s*(\\d{1,6})\\b");
 
     private final HttpClient httpClient;
     private final String baseUrl;
@@ -89,20 +95,30 @@ public class TwilioSmsService implements SmsService {
         }
 
         if (response.statusCode() != 201) {
-            // Twilio's error body explains the cause (e.g. code 21608: unverified number on a trial account).
-            throw new IllegalStateException("Twilio refused the SMS (HTTP " + response.statusCode() + "): "
-                    + abbreviate(response.body()));
+            throw new IllegalStateException(describeRefusal(response.statusCode(), response.body()));
         }
 
         log.info("SMS accepted by Twilio for {}.", maskPhone(phoneNumber));
     }
 
-    private static String abbreviate(String text) {
-        if (text == null) {
-            return "";
+    /**
+     * A refusal description that is safe to log. Twilio's response text can contain the recipient's
+     * phone number and other request details, so it is never included: only the HTTP status and
+     * Twilio's numeric error code, which identifies the cause (e.g. 21608: unverified number on a
+     * trial account; 21408: country not enabled; 20003: wrong credentials).
+     */
+    static String describeRefusal(int httpStatus, String responseBody) {
+        String code = null;
+        if (responseBody != null) {
+            Matcher matcher = TWILIO_ERROR_CODE.matcher(responseBody);
+            if (matcher.find()) {
+                code = matcher.group(1);
+            }
         }
-        String oneLine = text.replaceAll("\\s+", " ");
-        return oneLine.length() <= 300 ? oneLine : oneLine.substring(0, 300) + "…";
+        return code == null
+                ? "Twilio refused the SMS (HTTP " + httpStatus + ")."
+                : "Twilio refused the SMS (HTTP " + httpStatus + ", Twilio error " + code
+                        + ", see https://www.twilio.com/docs/errors/" + code + ").";
     }
 
     static String maskPhone(String phone) {

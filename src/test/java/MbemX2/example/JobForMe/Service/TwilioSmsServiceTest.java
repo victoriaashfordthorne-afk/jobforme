@@ -65,16 +65,59 @@ class TwilioSmsServiceTest {
         assertTrue(form.contains("Body=Your JobForMe verification code is 123456."), form);
     }
 
+    /** Twilio's real error shape: the message repeats the recipient's number. */
+    private static final String TWILIO_UNVERIFIED = "{\"code\": 21608, \"message\": \"The number +237690123456 is "
+            + "unverified. Trial accounts cannot send messages to unverified numbers; verify +237690123456 at "
+            + "twilio.com/user/account/phone-numbers/verified\", \"more_info\": \"https://www.twilio.com/docs/errors/21608\", "
+            + "\"status\": 400}";
+
     @Test
     void aRefusedMessageThrowsSoTheUserIsNeverToldItWasSent() {
         status = 400;
-        responseBody = "{\"code\":21608,\"message\":\"The number is unverified.\"}";
+        responseBody = TWILIO_UNVERIFIED;
 
         IllegalStateException error = assertThrows(IllegalStateException.class,
                 () -> service().sendSms("+237690123456", "code"));
 
-        assertTrue(error.getMessage().contains("HTTP 400"));
-        assertTrue(error.getMessage().contains("21608"));
+        assertEquals("Twilio refused the SMS (HTTP 400, Twilio error 21608, see https://www.twilio.com/docs/errors/21608).",
+                error.getMessage());
+    }
+
+    @Test
+    void theRefusalNeverContainsThePhoneNumberOrTwilioText() {
+        String described = TwilioSmsService.describeRefusal(400, TWILIO_UNVERIFIED);
+
+        assertFalse(described.contains("690123456"), described);
+        assertFalse(described.contains("unverified"), described);
+        assertFalse(described.contains("Trial"), described);
+        assertTrue(described.contains("21608"), "the useful error code is kept");
+
+        // Not JSON, or no code: only the HTTP status, never the body.
+        String plain = TwilioSmsService.describeRefusal(502, "<html>Bad gateway for +237690123456</html>");
+        assertEquals("Twilio refused the SMS (HTTP 502).", plain);
+        assertEquals("Twilio refused the SMS (HTTP 500).", TwilioSmsService.describeRefusal(500, null));
+    }
+
+    @Test
+    void theLogsNeverContainTheFullNumberTheCodeOrTheToken() {
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(TwilioSmsService.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            service().sendSms("+237690123456", "Your JobForMe verification code is 482193.");
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        String logs = appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .reduce("", (a, b) -> a + "\n" + b);
+        assertTrue(logs.contains("****3456"), logs);
+        assertFalse(logs.contains("690123456"), logs);
+        assertFalse(logs.contains("482193"), logs);
+        assertFalse(logs.contains("secret-token"), logs);
     }
 
     @Test

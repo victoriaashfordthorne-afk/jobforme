@@ -167,6 +167,38 @@ class OtpVerificationServiceTest {
     }
 
     @Test
+    void aTwilioRefusalIsLoggedWithoutTheRecipientsNumberOrTheCode() {
+
+        OtpRequestDto request = new OtpRequestDto(PHONE, OtpPurpose.REGISTRATION);
+        when(userRepository.existsByPhoneNumber(PHONE)).thenReturn(false);
+        when(otpVerificationRepository.findByPhoneNumberAndOtpPurposeOrderByCreatedAtDesc(PHONE, OtpPurpose.REGISTRATION))
+                .thenReturn(List.of());
+        String twilioBody = "{\"code\": 21608, \"message\": \"The number " + PHONE + " is unverified.\", \"status\": 400}";
+        doThrow(new IllegalStateException(TwilioSmsService.describeRefusal(400, twilioBody)))
+                .when(smsService).sendSms(eq(PHONE), anyString());
+
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(OtpVerificationService.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            assertThrows(MbemX2.example.JobForMe.exception.ServiceUnavailableException.class,
+                    () -> otpVerificationService.sendOtp(request));
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        String logs = appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .reduce("", (a, b) -> a + "\n" + b);
+        assertTrue(logs.contains("Twilio error 21608"), "the diagnostic is kept: " + logs);
+        assertFalse(logs.contains(PHONE.substring(1)), "no full phone number: " + logs);
+        assertFalse(logs.contains("unverified"), "no provider message text: " + logs);
+        verify(otpVerificationRepository, never()).save(any(OtpVerification.class));
+    }
+
+    @Test
     void sendOtpReturns503AndStoresNothingWithoutAnSmsProvider() {
 
         OtpRequestDto request = new OtpRequestDto(PHONE, OtpPurpose.REGISTRATION);
