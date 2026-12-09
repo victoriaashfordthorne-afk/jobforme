@@ -51,16 +51,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 return;
             }
 
-            String phoneNumber = jwtService.extractPhoneNumber(jwt);
+            // The signed subject is the user id: every account has one, including Google-only
+            // accounts without a phone number. Roles and status are then read from the database.
+            Long userId = jwtService.extractUserId(jwt);
 
-            if (phoneNumber == null || phoneNumber.isBlank()) {
+            if (userId == null) {
                 SecurityContextHolder.clearContext();
                 filterChain.doFilter(request, response);
                 return;
             }
 
             UserDetails userDetails =
-                    userDetailsService.loadUserByUsername(phoneNumber);
+                    userDetailsService.loadUserById(userId);
 
             if (!userDetails.isEnabled() ||
                     !userDetails.isAccountNonLocked()) {

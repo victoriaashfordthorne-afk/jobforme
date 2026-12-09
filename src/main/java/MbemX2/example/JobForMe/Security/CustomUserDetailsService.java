@@ -1,8 +1,5 @@
 package MbemX2.example.JobForMe.Security;
 
-
-
-
 import MbemX2.example.JobForMe.Entity.User;
 import MbemX2.example.JobForMe.Repository.UserRepository;
 
@@ -30,6 +27,23 @@ public class CustomUserDetailsService implements UserDetailsService {
                 .orElseThrow(() -> new UsernameNotFoundException(
                         "User not found with phone number: " + phoneNumber
                 ));
+
+        return UserPrincipal.create(user);
+    }
+
+    /**
+     * Loads the account named by a JWT's subject (the user id). Every account has an id, including
+     * Google-only accounts without a phone number. Roles and status come from the database.
+     */
+    @Transactional(readOnly = true)
+    public UserDetails loadUserById(Long userId) throws UsernameNotFoundException {
+
+        if (userId == null) {
+            throw new UsernameNotFoundException("User not found.");
+        }
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new UsernameNotFoundException("User not found."));
 
         return UserPrincipal.create(user);
     }
