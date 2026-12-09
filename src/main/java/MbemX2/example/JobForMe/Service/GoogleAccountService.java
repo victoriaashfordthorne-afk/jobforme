@@ -30,7 +30,7 @@ public class GoogleAccountService {
         LINKED_ACCOUNT,
         /** An unlinked account uses this email: ownership must be proven before linking. */
         LINK_REQUIRED,
-        /** No account: sign up with phone verification. */
+        /** No account: a CUSTOMER account is created from the Google identity (no SMS step). */
         NEW_USER
     }
 
@@ -63,6 +63,34 @@ public class GoogleAccountService {
         }
 
         return new Resolution(Outcome.NEW_USER, null);
+    }
+
+    /**
+     * Creates the account of a new Google user, signed in by Google alone (no SMS step). Google has
+     * verified the email; the account gets the CUSTOMER role only and no phone number or password.
+     * Refused if the Google identity or the email is already used, so an existing account is never
+     * taken over or duplicated (an existing email goes through the password link instead).
+     */
+    @Transactional
+    public User createGoogleAccount(String googleSubject, String email, String fullName, String profilePhoto) {
+
+        if (googleSubject == null || googleSubject.isBlank()) {
+            throw new IllegalArgumentException("Google account identifier is required.");
+        }
+
+        if (email == null || email.isBlank()) {
+            throw new IllegalArgumentException("Verified Google email is required.");
+        }
+
+        if (userRepository.findByGoogleSubject(googleSubject).isPresent()) {
+            throw new IllegalStateException("This Google account is already linked to a JobForMe account.");
+        }
+
+        if (userRepository.existsByEmailIgnoreCase(email.trim())) {
+            throw new IllegalStateException("An account already exists with this email address.");
+        }
+
+        return userRepository.save(User.createFromGoogle(fullName, email, googleSubject, profilePhoto));
     }
 
     /**

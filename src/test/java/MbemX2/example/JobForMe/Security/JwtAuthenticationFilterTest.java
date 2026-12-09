@@ -42,6 +42,7 @@ class JwtAuthenticationFilterTest {
 
     private static final String TOKEN = "valid.jwt.token";
     private static final String PHONE = "+237600000000";
+    private static final Long USER_ID = 42L;
 
     @BeforeEach
     void setUp() {
@@ -116,8 +117,8 @@ class JwtAuthenticationFilterTest {
         UserDetails userDetails = createUserDetails(true, true);
 
         when(jwtService.isTokenValid(TOKEN)).thenReturn(true);
-        when(jwtService.extractPhoneNumber(TOKEN)).thenReturn(PHONE);
-        when(userDetailsService.loadUserByUsername(PHONE))
+        when(jwtService.extractUserId(TOKEN)).thenReturn(USER_ID);
+        when(userDetailsService.loadUserById(USER_ID))
                 .thenReturn(userDetails);
 
         jwtAuthenticationFilter.doFilter(request, response, filterChain);
@@ -152,11 +153,11 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    void shouldNotAuthenticateWhenPhoneNumberIsMissing() throws Exception {
+    void shouldNotAuthenticateWhenTheSubjectIsMissing() throws Exception {
         request.addHeader("Authorization", "Bearer " + TOKEN);
 
         when(jwtService.isTokenValid(TOKEN)).thenReturn(true);
-        when(jwtService.extractPhoneNumber(TOKEN)).thenReturn(null);
+        when(jwtService.extractUserId(TOKEN)).thenReturn(null);
 
         jwtAuthenticationFilter.doFilter(request, response, filterChain);
 
@@ -167,11 +168,11 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
-    void shouldNotAuthenticateWhenPhoneNumberIsBlank() throws Exception {
+    void shouldNotAuthenticateWhenTheSubjectIsNotAUserId() throws Exception {
         request.addHeader("Authorization", "Bearer " + TOKEN);
 
         when(jwtService.isTokenValid(TOKEN)).thenReturn(true);
-        when(jwtService.extractPhoneNumber(TOKEN)).thenReturn(" ");
+        when(jwtService.extractUserId(TOKEN)).thenThrow(new NumberFormatException("For input string: \"abc\""));
 
         jwtAuthenticationFilter.doFilter(request, response, filterChain);
 
@@ -188,8 +189,8 @@ class JwtAuthenticationFilterTest {
         UserDetails disabledUser = createUserDetails(false, true);
 
         when(jwtService.isTokenValid(TOKEN)).thenReturn(true);
-        when(jwtService.extractPhoneNumber(TOKEN)).thenReturn(PHONE);
-        when(userDetailsService.loadUserByUsername(PHONE))
+        when(jwtService.extractUserId(TOKEN)).thenReturn(USER_ID);
+        when(userDetailsService.loadUserById(USER_ID))
                 .thenReturn(disabledUser);
 
         jwtAuthenticationFilter.doFilter(request, response, filterChain);
@@ -206,8 +207,8 @@ class JwtAuthenticationFilterTest {
         UserDetails lockedUser = createUserDetails(true, false);
 
         when(jwtService.isTokenValid(TOKEN)).thenReturn(true);
-        when(jwtService.extractPhoneNumber(TOKEN)).thenReturn(PHONE);
-        when(userDetailsService.loadUserByUsername(PHONE))
+        when(jwtService.extractUserId(TOKEN)).thenReturn(USER_ID);
+        when(userDetailsService.loadUserById(USER_ID))
                 .thenReturn(lockedUser);
 
         jwtAuthenticationFilter.doFilter(request, response, filterChain);
@@ -222,8 +223,8 @@ class JwtAuthenticationFilterTest {
         request.addHeader("Authorization", "Bearer " + TOKEN);
 
         when(jwtService.isTokenValid(TOKEN)).thenReturn(true);
-        when(jwtService.extractPhoneNumber(TOKEN)).thenReturn(PHONE);
-        when(userDetailsService.loadUserByUsername(PHONE))
+        when(jwtService.extractUserId(TOKEN)).thenReturn(USER_ID);
+        when(userDetailsService.loadUserById(USER_ID))
                 .thenThrow(new UsernameNotFoundException("User not found"));
 
         jwtAuthenticationFilter.doFilter(request, response, filterChain);

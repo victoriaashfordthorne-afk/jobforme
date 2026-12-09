@@ -47,9 +47,10 @@ public class UserPrincipal implements UserDetails {
         );
     }
 
+    /** The phone number, or "user-<id>" for a Google-only account without one (never null). */
     @Override
     public String getUsername() {
-        return phoneNumber;
+        return phoneNumber != null ? phoneNumber : "user-" + userId;
     }
 
     @Override

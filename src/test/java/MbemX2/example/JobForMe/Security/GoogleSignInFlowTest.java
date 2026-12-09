@@ -113,17 +113,53 @@ class GoogleSignInFlowTest {
     }
 
     @Test
-    void aNewGoogleUserIsSentToPhoneVerificationWithTheIdentityInTheSession() throws Exception {
+    void aNewGoogleUserIsSignedInAsACustomerWithoutAnySmsStep() throws Exception {
         when(googleAccountService.resolve(anyString(), anyString()))
                 .thenReturn(new GoogleAccountService.Resolution(GoogleAccountService.Outcome.NEW_USER, null));
+        User created = User.createFromGoogle("Ama N.", "ama@example.com", "google-123", null);
+        ReflectionTestUtils.setField(created, "id", 8L);
+        when(googleAccountService.createGoogleAccount("google-123", "ama@example.com", "Ama N.", null)).thenReturn(created);
+        when(jwtService.generateToken(anyLong(), org.mockito.ArgumentMatchers.isNull(), anyCollection())).thenReturn("jwt-new");
 
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
         successHandler.onAuthenticationSuccess(request, response, google(true));
 
-        assertEquals("https://app.example.com/auth/google/callback?status=phone_required", response.getRedirectedUrl());
-        assertEquals("google-123", request.getSession(false).getAttribute("PENDING_GOOGLE_SUBJECT"));
+        String location = response.getRedirectedUrl();
+        assertTrue(location.startsWith("https://app.example.com/auth/google/callback?code="), location);
+        assertFalse(location.contains("phone_required"));
+        AuthenticationResponseDto result = codeStore.redeem(location.substring(location.indexOf("code=") + 5)).orElseThrow();
+        assertEquals("jwt-new", result.accessToken());
+        assertEquals(Set.of("CUSTOMER"), Set.copyOf(result.roles()), "a new Google user is never ADMIN or provider");
+        assertNull(result.phoneNumber());
+        assertNull(request.getSession(false), "no pending session is kept");
+    }
+
+    @Test
+    void aFailedAccountCreationReturnsAnErrorAndSignsNobodyIn() throws Exception {
+        when(googleAccountService.resolve(anyString(), anyString()))
+                .thenReturn(new GoogleAccountService.Resolution(GoogleAccountService.Outcome.NEW_USER, null));
+        when(googleAccountService.createGoogleAccount(anyString(), anyString(), any(), any()))
+                .thenThrow(new IllegalStateException("An account already exists with this email address."));
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        successHandler.onAuthenticationSuccess(new MockHttpServletRequest(), response, google(true));
+
+        assertEquals("https://app.example.com/auth/google/callback?error=failed", response.getRedirectedUrl());
         verifyNoInteractions(jwtService);
+    }
+
+    @Test
+    void anExistingAdministratorKeepsTheAdminRoleWithGoogle() throws Exception {
+        when(googleAccountService.resolve(anyString(), anyString())).thenReturn(linked(account(RoleName.ADMIN)));
+        when(jwtService.generateToken(anyLong(), anyString(), anyCollection())).thenReturn("jwt-admin");
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        successHandler.onAuthenticationSuccess(new MockHttpServletRequest(), response, google(true));
+
+        String code = response.getRedirectedUrl().substring(response.getRedirectedUrl().indexOf("code=") + 5);
+        assertEquals(Set.of("CUSTOMER", "ADMIN"), Set.copyOf(codeStore.redeem(code).orElseThrow().roles()));
+        verify(googleAccountService, never()).createGoogleAccount(any(), any(), any(), any());
     }
 
     @Test
@@ -145,7 +181,7 @@ class GoogleSignInFlowTest {
     @Test
     void thePendingGoogleSessionIsNotALoginForTheApi() throws Exception {
         when(googleAccountService.resolve(anyString(), anyString()))
-                .thenReturn(new GoogleAccountService.Resolution(GoogleAccountService.Outcome.NEW_USER, null));
+                .thenReturn(new GoogleAccountService.Resolution(GoogleAccountService.Outcome.LINK_REQUIRED, account()));
 
         MockHttpServletRequest request = new MockHttpServletRequest();
         // What Spring Security stores before calling the success handler.

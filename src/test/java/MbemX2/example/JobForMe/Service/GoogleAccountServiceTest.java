@@ -101,6 +101,46 @@ class GoogleAccountServiceTest {
         verify(userRepository, never()).save(any(User.class));
     }
 
+    // NEW GOOGLE ACCOUNTS (no SMS step)
+
+    @Test
+    void create_shouldMakeACustomerWithoutPhoneOrPasswordLinkedToGoogle() {
+        when(userRepository.findByGoogleSubject(GOOGLE_SUBJECT)).thenReturn(Optional.empty());
+        when(userRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(false);
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        User created = googleAccountService.createGoogleAccount(GOOGLE_SUBJECT, EMAIL, "Ama N.", "https://photo");
+
+        assertEquals(java.util.Set.of(MbemX2.example.JobForMe.enums.RoleName.CUSTOMER), created.getRoles(),
+                "Google never grants ADMIN or SERVICE_PROVIDER");
+        assertEquals(GOOGLE_SUBJECT, created.getGoogleSubject());
+        assertEquals(EMAIL, created.getEmail());
+        assertNull(created.getPhoneNumber());
+        assertFalse(created.hasPassword());
+        verifyNoInteractions(passwordEncoder);
+    }
+
+    @Test
+    void create_shouldNeverTakeOverOrDuplicateAnExistingAccount() {
+        when(userRepository.findByGoogleSubject(GOOGLE_SUBJECT)).thenReturn(Optional.of(account(EMAIL)));
+        assertThrows(IllegalStateException.class,
+                () -> googleAccountService.createGoogleAccount(GOOGLE_SUBJECT, EMAIL, "Ama", null));
+
+        when(userRepository.findByGoogleSubject("other-subject")).thenReturn(Optional.empty());
+        when(userRepository.existsByEmailIgnoreCase(EMAIL)).thenReturn(true);
+        assertThrows(IllegalStateException.class,
+                () -> googleAccountService.createGoogleAccount("other-subject", EMAIL, "Ama", null));
+
+        verify(userRepository, never()).save(any(User.class));
+    }
+
+    @Test
+    void create_shouldRefuseMissingGoogleIdentityOrEmail() {
+        assertThrows(IllegalArgumentException.class, () -> googleAccountService.createGoogleAccount(null, EMAIL, "A", null));
+        assertThrows(IllegalArgumentException.class, () -> googleAccountService.createGoogleAccount(GOOGLE_SUBJECT, " ", "A", null));
+        verifyNoInteractions(userRepository);
+    }
+
     // LINKING AFTER PROOF OF OWNERSHIP
 
     @Test

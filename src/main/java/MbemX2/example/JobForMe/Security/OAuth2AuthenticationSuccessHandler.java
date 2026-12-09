@@ -30,8 +30,8 @@ import java.util.stream.Collectors;
  * {@code <FRONTEND_URL>/auth/google/callback} with one of:
  * <ul>
  *   <li>{@code code=…}: a one-time code the app exchanges for the normal JobForMe JWT;</li>
- *   <li>{@code status=phone_required}: a new Google user must verify a phone number first
- *       (the Google identity waits in the HTTP session);</li>
+ *   <li>for a new Google user, a CUSTOMER account is created at once (no SMS step) and a
+ *       {@code code=…} is returned as above;</li>
  *   <li>{@code status=link_required}: an existing, unlinked account uses the same email; its owner
  *       must enter its password before Google is linked (never linked on email alone);</li>
  *   <li>{@code error=unverified|suspended}.</li>
@@ -112,29 +112,38 @@ public class OAuth2AuthenticationSuccessHandler
         // Only an already-linked Google identity signs in directly; a matching email is not proof.
         GoogleAccountService.Resolution resolution = googleAccountService.resolve(googleSubject, email);
 
-        if (resolution.outcome() != GoogleAccountService.Outcome.LINKED_ACCOUNT) {
-
+        if (resolution.outcome() == GoogleAccountService.Outcome.LINK_REQUIRED) {
+            // An unlinked account uses this email: its owner must confirm with its password once.
             HttpSession session = keepOnlyPendingGoogleIdentity(request);
 
             session.setAttribute(GOOGLE_SUBJECT, googleSubject);
             session.setAttribute(GOOGLE_EMAIL, email);
             session.setAttribute(GOOGLE_NAME, fullName);
             session.setAttribute(GOOGLE_PHOTO, profilePhoto);
+            session.setAttribute(GOOGLE_LINK_USER_ID, resolution.user().getId());
+            session.setAttribute(GOOGLE_LINK_ATTEMPTS, 0);
 
-            if (resolution.outcome() == GoogleAccountService.Outcome.LINK_REQUIRED) {
-                // An unlinked account uses this email: its owner must confirm with its password.
-                session.setAttribute(GOOGLE_LINK_USER_ID, resolution.user().getId());
-                session.setAttribute(GOOGLE_LINK_ATTEMPTS, 0);
-                response.sendRedirect(callbackUrl(frontendUrl, "status=link_required"));
-            } else {
-                // A new Google user must verify a phone number first.
-                session.removeAttribute(GOOGLE_LINK_USER_ID);
-                response.sendRedirect(callbackUrl(frontendUrl, "status=phone_required"));
-            }
+            response.sendRedirect(callbackUrl(frontendUrl, "status=link_required"));
             return;
         }
 
-        User user = resolution.user();
+        User user;
+        if (resolution.outcome() == GoogleAccountService.Outcome.NEW_USER) {
+            // A new Google user: Google has verified the identity and the email, so the account is
+            // created now as a plain CUSTOMER, without an SMS step and without a phone number.
+            try {
+                user = googleAccountService.createGoogleAccount(googleSubject, email, fullName, profilePhoto);
+                log.info("Google sign-in: new CUSTOMER account #{} created.", user.getId());
+            } catch (RuntimeException alreadyTaken) {
+                // E.g. created at the same moment by a parallel sign-in: never overwrite, ask to retry.
+                log.warn("Google sign-in: the account could not be created ({}).", alreadyTaken.getClass().getSimpleName());
+                endSession(request);
+                response.sendRedirect(callbackUrl(frontendUrl, "error=failed"));
+                return;
+            }
+        } else {
+            user = resolution.user();
+        }
 
         // Do not authenticate suspended accounts.
         if (user.getAccountStatus() != AccountStatus.ACTIVE) {

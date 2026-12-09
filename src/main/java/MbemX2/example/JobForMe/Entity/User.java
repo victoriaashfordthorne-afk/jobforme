@@ -50,11 +50,11 @@ public class User {
     )
     private String fullName;
 
-    @Column(name = "phone_number", nullable = false, length = 20)
+    /** Verified by SMS code at registration. Null for accounts created through Google sign-in. */
+    @Column(name = "phone_number", length = 20)
     @Schema(
-            description = "Unique phone number used for OTP verification.",
-            example = "+237690123456",
-            requiredMode = Schema.RequiredMode.REQUIRED
+            description = "Unique phone number used for OTP verification; null for Google-only accounts.",
+            example = "+237690123456"
     )
     private String phoneNumber;
 
@@ -162,6 +162,38 @@ public class User {
         user.roles.add(RoleName.CUSTOMER);
 
         return user;
+    }
+
+    /**
+     * An account created by Google sign-in: identified by its Google subject and Google-verified
+     * email, without a phone number or password. Always a plain CUSTOMER: Google never grants
+     * SERVICE_PROVIDER or ADMIN.
+     */
+    public static User createFromGoogle(
+            String fullName,
+            String email,
+            String googleSubject,
+            String profilePhoto
+    ) {
+        if (email == null || email.isBlank()) {
+            throw new IllegalArgumentException("A verified Google email is required.");
+        }
+
+        User user = new User();
+
+        user.fullName = fullName == null || fullName.isBlank() ? email.trim() : fullName.trim();
+        user.email = email.trim();
+        user.phoneNumber = null;
+        user.profilePhoto = profilePhoto;
+        user.linkGoogleAccount(googleSubject);
+
+        user.roles.add(RoleName.CUSTOMER);
+
+        return user;
+    }
+
+    public boolean hasPhoneNumber() {
+        return phoneNumber != null && !phoneNumber.isBlank();
     }
 
     public void updatePasswordHash(String passwordHash) {
